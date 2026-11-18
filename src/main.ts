@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import helmet from 'helmet'
-import { patchNestJsSwagger } from 'nestjs-zod'
+import { cleanupOpenApiDoc } from 'nestjs-zod'
 import { AppModule } from './app.module'
 import { envConfig } from './shared/config/env.config'
 
@@ -14,7 +14,6 @@ async function bootstrap() {
   app.enableCors()
   app.setGlobalPrefix(envConfig.API_PREFIX)
 
-  patchNestJsSwagger()
   const swaggerConfig = new DocumentBuilder()
     .setTitle(envConfig.APP_NAME)
     .setDescription('Multi-vendor E-commerce REST API documentation')
@@ -22,7 +21,7 @@ async function bootstrap() {
     .addBearerAuth()
     .build()
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig)
+  const document = cleanupOpenApiDoc(SwaggerModule.createDocument(app, swaggerConfig))
   SwaggerModule.setup('docs', app, document)
 
   await app.listen(envConfig.PORT)

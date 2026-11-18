@@ -7,7 +7,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   constructor() {
     super({
-      log: ['warn', 'error'],
+      log: ['warn', 'error', 'info'],
     })
   }
 

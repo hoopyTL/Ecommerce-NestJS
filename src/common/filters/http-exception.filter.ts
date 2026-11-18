@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import { Request, Response } from 'express'
 import { ZodSerializationException, ZodValidationException } from 'nestjs-zod'
+import { ZodError } from 'zod'
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -12,12 +13,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>()
 
     if (exception instanceof ZodValidationException) {
-      const zodError = exception.getZodError()
+      const zodError = exception.getZodError() as ZodError
       const status = exception.getStatus()
       response.status(status).json({
         statusCode: status,
         message: 'Validation failed',
-        errors: zodError.errors.map((err) => ({
+        errors: zodError.issues.map((err) => ({
           field: err.path.join('.'),
           message: err.message,
         })),
@@ -28,7 +29,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     if (exception instanceof ZodSerializationException) {
-      const zodError = exception.getZodError()
+      const zodError = exception.getZodError() as ZodError
       this.logger.error(`ZodSerializationException: ${zodError.message}`)
     }
 
