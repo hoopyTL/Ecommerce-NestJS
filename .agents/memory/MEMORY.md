@@ -1,7 +1,7 @@
 # Memory Index
 
 ## User
-- [user] Language: Vietnamese chat, English code/commits; uses npm; prefers incremental implementation → user-preferences.md
+- [user] Language: Vietnamese chat/plans, English code/commits; no icons/emojis; uses npm; incremental delivery; plans in docs/plan/ → user-preferences.md
 
 ## Project
 - [project] Always create a new dedicated branch for major code changes → project-conventions.md

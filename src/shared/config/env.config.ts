@@ -9,6 +9,12 @@ const envSchema = z.object({
   APP_NAME: z.string().min(1).default('Ecommerce API NestJS'),
   API_PREFIX: z.string().min(1).default('api/v1'),
   DATABASE_URL: z.string().url({ message: 'DATABASE_URL must be a valid connection URL' }),
+
+  // Seed Admin Account
+  ADMIN_NAME: z.string().min(1).default('Admin'),
+  ADMIN_EMAIL: z.string().email().default('admin@ecommerce.local'),
+  ADMIN_PASSWORD: z.string().min(6).default('Admin@123456'),
+  ADMIN_PHONE_NUMBER: z.string().min(9).default('0900000000'),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
@@ -16,7 +22,7 @@ export type EnvConfig = z.infer<typeof envSchema>
 const parsedEnv = envSchema.safeParse(process.env)
 
 if (!parsedEnv.success) {
-  console.error('❌ Invalid environment variables:', parsedEnv.error.flatten().fieldErrors)
+  console.error('Invalid environment variables:', parsedEnv.error.flatten().fieldErrors)
   process.exit(1)
 }
 
