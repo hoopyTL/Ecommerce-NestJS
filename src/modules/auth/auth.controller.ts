@@ -1,8 +1,8 @@
-import { Body, Controller, Post } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
-import { RegisterBodyDTO, RegisterResDTO, SendOTPBodyDTO } from './auth.dto'
+import { LoginBodyDTO, LoginResDTO, RegisterBodyDTO, RegisterResDTO, SendOTPBodyDTO } from './auth.dto'
 import { AuthService } from './auth.service'
 
 @ApiTags('Auth')
@@ -19,9 +19,19 @@ export class AuthController {
   }
 
   @Post('otp')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send OTP to email' })
   @ResponseMessage('OTP sent successfully')
   sendOTP(@Body() body: SendOTPBodyDTO) {
     return this.authService.sendOTP(body)
+  }
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login with email and password' })
+  @ZodSerializerDto(LoginResDTO)
+  @ResponseMessage('User logged in successfully')
+  login(@Body() body: LoginBodyDTO) {
+    return this.authService.login(body)
   }
 }

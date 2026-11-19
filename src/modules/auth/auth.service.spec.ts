@@ -4,6 +4,7 @@ import { TypeOfVerificationCode, UserStatus } from 'src/shared/constants/auth.co
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
+import { TokenService } from 'src/shared/services/token.service'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
 import { RolesService } from './roles.service'
@@ -15,6 +16,7 @@ describe('AuthService', () => {
   let emailService: jest.Mocked<EmailService>
   let hashingService: jest.Mocked<HashingService>
   let rolesService: jest.Mocked<RolesService>
+  let tokenService: jest.Mocked<TokenService>
 
   const mockUser = {
     id: 1,
@@ -64,12 +66,21 @@ describe('AuthService', () => {
             createVerificationCode: jest.fn(),
             findUniqueVerificationCode: jest.fn(),
             deleteVerificationCode: jest.fn(),
+            createDevice: jest.fn(),
+            createRefreshToken: jest.fn(),
           },
         },
         {
           provide: RolesService,
           useValue: {
             getClientRoleId: jest.fn().mockResolvedValue(2),
+          },
+        },
+        {
+          provide: TokenService,
+          useValue: {
+            signAccessToken: jest.fn().mockResolvedValue('mock_access_token'),
+            signRefreshToken: jest.fn().mockResolvedValue('mock_refresh_token'),
           },
         },
       ],
@@ -81,6 +92,7 @@ describe('AuthService', () => {
     emailService = module.get(EmailService)
     hashingService = module.get(HashingService)
     rolesService = module.get(RolesService)
+    tokenService = module.get(TokenService)
   })
 
   describe('register', () => {
@@ -199,6 +211,56 @@ describe('AuthService', () => {
           type: TypeOfVerificationCode.FORGOT_PASSWORD,
         }),
       ).rejects.toThrow(UnprocessableEntityException)
+    })
+  })
+
+  describe('login', () => {
+    const loginBody = {
+      email: 'client@example.com',
+      password: 'Password123',
+    }
+
+    it('should issue tokens and store refresh token on valid credentials', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      hashingService.compare.mockResolvedValue(true)
+      authRepo.createDevice.mockResolvedValue({
+        id: 10,
+        userId: mockUser.id,
+        userAgent: 'Unknown',
+        ip: '127.0.0.1',
+        lastActive: new Date(),
+        createdAt: new Date(),
+        isActive: true,
+      })
+      authRepo.createRefreshToken.mockResolvedValue({
+        token: 'mock_refresh_token',
+        userId: mockUser.id,
+        deviceId: 10,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+
+      const result = await service.login(loginBody)
+
+      expect(result).toEqual({
+        accessToken: 'mock_access_token',
+        refreshToken: 'mock_refresh_token',
+      })
+      expect(tokenService.signAccessToken.mock.calls[0][0]).toEqual({ userId: mockUser.id })
+      expect(authRepo.createRefreshToken.mock.calls.length).toBe(1)
+    })
+
+    it('should throw UnprocessableEntityException if email does not exist', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(null)
+
+      await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
+    })
+
+    it('should throw UnprocessableEntityException if password is invalid', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      hashingService.compare.mockResolvedValue(false)
+
+      await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
     })
   })
 })

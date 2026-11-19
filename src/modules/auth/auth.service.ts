@@ -6,7 +6,8 @@ import { generateOTP } from 'src/shared/helpers'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
-import { RegisterBodyType, RegisterResType, SendOTPBodyType } from './auth.model'
+import { TokenService } from 'src/shared/services/token.service'
+import { LoginBodyType, LoginResType, RegisterBodyType, RegisterResType, SendOTPBodyType } from './auth.model'
 import { AuthRepository } from './auth.repo'
 import { RolesService } from './roles.service'
 
@@ -18,6 +19,7 @@ export class AuthService {
     private readonly sharedUserRepository: SharedUserRepository,
     private readonly authRepository: AuthRepository,
     private readonly rolesService: RolesService,
+    private readonly tokenService: TokenService,
   ) {}
 
   async register(body: RegisterBodyType): Promise<RegisterResType> {
@@ -113,5 +115,42 @@ export class AuthService {
 
     // 5. Trả về thông báo.
     return { message: 'OTP sent successfully' }
+  }
+
+  async login(body: LoginBodyType): Promise<LoginResType> {
+    // 1. Tìm user dựa trên email
+    const user = await this.sharedUserRepository.findUnique({ email: body.email })
+    if (!user) {
+      throw new UnprocessableEntityException([{ message: 'Email does not exist', path: 'email' }])
+    }
+
+    // 2. Kiểm tra mật khẩu
+    const isPasswordValid = await this.hashingService.compare(body.password, user.password)
+    if (!isPasswordValid) {
+      throw new UnprocessableEntityException([{ message: 'Invalid password', path: 'password' }])
+    }
+
+    // 3. Tạo Device và cặp JWT tokens
+    const device = await this.authRepository.createDevice({
+      userId: user.id,
+      userAgent: 'Unknown',
+      ip: '127.0.0.1',
+    })
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.tokenService.signAccessToken({ userId: user.id }),
+      this.tokenService.signRefreshToken({ userId: user.id }),
+    ])
+
+    // 4. Lưu Refresh Token vào DB
+    await this.authRepository.createRefreshToken({
+      userId: user.id,
+      deviceId: device.id,
+      token: refreshToken,
+      expiresAt: new Date(Date.now() + ms(envConfig.REFRESH_TOKEN_EXPIRES_IN as ms.StringValue)),
+    })
+
+    // 5. Trả về response
+    return { accessToken, refreshToken }
   }
 }

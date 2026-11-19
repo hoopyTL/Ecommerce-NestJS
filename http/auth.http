@@ -46,7 +46,7 @@ POST {{baseUrl}}/auth/otp
 Content-Type: {{contentType}}
 
 {
-  "email": "delivered@resend.dev",
+  "email": "nguyenvanhop248@gmail.com",
   "type": "REGISTER"
 }
 
@@ -75,4 +75,23 @@ Content-Type: {{contentType}}
 {
   "email": "admin@ecommerce.local",
   "type": "FORGOT_PASSWORD"
+}
+
+
+### 8. Login (Success - Admin seeded account)
+POST {{baseUrl}}/auth/login
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@ecommerce.local",
+  "password": "Admin@123456"
+}
+
+### 9. Login with wrong password (422 Unprocessable Entity)
+POST {{baseUrl}}/auth/login
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@ecommerce.local",
+  "password": "WrongPassword"
 }

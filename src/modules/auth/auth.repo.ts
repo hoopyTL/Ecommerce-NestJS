@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { User, UserStatus, VerificationCode } from '@prisma/client'
+import { Device, RefreshToken, User, UserStatus, VerificationCode } from '@prisma/client'
 import { TypeOfVerificationCodeType } from 'src/shared/constants/auth.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import { RegisterBodyType } from './auth.model'
@@ -27,6 +27,13 @@ export type VerificationCodeUniqueWhere =
         type: TypeOfVerificationCodeType
       }
     }
+
+export interface CreateRefreshTokenPayload {
+  token: string
+  userId: number
+  deviceId: number
+  expiresAt: Date
+}
 
 @Injectable()
 export class AuthRepository {
@@ -66,6 +73,18 @@ export class AuthRepository {
   deleteVerificationCode(where: VerificationCodeUniqueWhere): Promise<VerificationCode> {
     return this.prismaService.verificationCode.delete({
       where,
+    })
+  }
+
+  createDevice(data: { userId: number; userAgent: string; ip: string }): Promise<Device> {
+    return this.prismaService.device.create({
+      data,
+    })
+  }
+
+  createRefreshToken(payload: CreateRefreshTokenPayload): Promise<RefreshToken> {
+    return this.prismaService.refreshToken.create({
+      data: payload,
     })
   }
 }
