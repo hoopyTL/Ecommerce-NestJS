@@ -19,11 +19,11 @@ import { AuthModule } from './modules/auth/auth.module'
     },
     {
       provide: APP_INTERCEPTOR,
-      useClass: ZodSerializerInterceptor,
+      useClass: TransformInterceptor,
     },
     {
       provide: APP_INTERCEPTOR,
-      useClass: TransformInterceptor,
+      useClass: ZodSerializerInterceptor,
     },
     {
       provide: APP_FILTER,
