@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import { User, UserStatus } from '@prisma/client'
+import { User, UserStatus, VerificationCode } from '@prisma/client'
+import { TypeOfVerificationCodeType } from 'src/shared/constants/auth.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import { RegisterBodyType } from './auth.model'
 
@@ -11,6 +12,22 @@ export interface CreateUserPayload {
   roleId: number
 }
 
+export interface CreateVerificationCodePayload {
+  email: string
+  code: string
+  type: TypeOfVerificationCodeType
+  expiresAt: Date
+}
+
+export type VerificationCodeUniqueWhere =
+  | { id: number }
+  | {
+      email_type: {
+        email: string
+        type: TypeOfVerificationCodeType
+      }
+    }
+
 @Injectable()
 export class AuthRepository {
   constructor(private readonly prismaService: PrismaService) {}
@@ -21,6 +38,34 @@ export class AuthRepository {
         ...data,
         status: UserStatus.ACTIVE,
       },
+    })
+  }
+
+  createVerificationCode(payload: CreateVerificationCodePayload): Promise<VerificationCode> {
+    return this.prismaService.verificationCode.upsert({
+      where: {
+        email_type: {
+          email: payload.email,
+          type: payload.type,
+        },
+      },
+      create: payload,
+      update: {
+        code: payload.code,
+        expiresAt: payload.expiresAt,
+      },
+    })
+  }
+
+  findUniqueVerificationCode(where: VerificationCodeUniqueWhere): Promise<VerificationCode | null> {
+    return this.prismaService.verificationCode.findUnique({
+      where,
+    })
+  }
+
+  deleteVerificationCode(where: VerificationCodeUniqueWhere): Promise<VerificationCode> {
+    return this.prismaService.verificationCode.delete({
+      where,
     })
   }
 }
