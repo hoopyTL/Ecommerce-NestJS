@@ -20,6 +20,12 @@ const envSchema = z.object({
   OTP_EXPIRES_IN: z.string().min(1).default('5m'),
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_FROM_EMAIL: z.string().min(1).default('Ecommerce API <onboarding@resend.dev>'),
+
+  // JWT Authentication
+  ACCESS_TOKEN_SECRET: z.string().min(16),
+  ACCESS_TOKEN_EXPIRES_IN: z.string().min(1).default('15m'),
+  REFRESH_TOKEN_SECRET: z.string().min(16),
+  REFRESH_TOKEN_EXPIRES_IN: z.string().min(1).default('7d'),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
