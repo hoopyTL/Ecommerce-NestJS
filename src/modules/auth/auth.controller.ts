@@ -1,4 +1,20 @@
-import { Controller } from '@nestjs/common'
+import { Body, Controller, Post } from '@nestjs/common'
+import { ApiOperation, ApiTags } from '@nestjs/swagger'
+import { ZodSerializerDto } from 'nestjs-zod'
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
+import { RegisterBodyDTO, RegisterResDTO } from './auth.dto'
+import { AuthService } from './auth.service'
 
+@ApiTags('Auth')
 @Controller('auth')
-export class AuthController {}
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Post('register')
+  @ApiOperation({ summary: 'Register a new client account' })
+  @ZodSerializerDto(RegisterResDTO)
+  @ResponseMessage('User registered successfully')
+  register(@Body() body: RegisterBodyDTO) {
+    return this.authService.register(body)
+  }
+}
