@@ -6,9 +6,10 @@ import { AppService } from './app.service'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
 import { SharedModule } from './shared/shared.module'
+import { AuthModule } from './modules/auth/auth.module'
 
 @Module({
-  imports: [SharedModule],
+  imports: [SharedModule, AuthModule],
   controllers: [AppController],
   providers: [
     AppService,
