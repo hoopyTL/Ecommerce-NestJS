@@ -1,0 +1,38 @@
+@baseUrl = http://localhost:3000/api/v1
+@contentType = application/json
+
+### 1. Register new client account (Success)
+POST {{baseUrl}}/auth/register
+Content-Type: {{contentType}}
+
+{
+  "email": "client3@example.com",
+  "name": "Nguyen Van A",
+  "phoneNumber": "0901234567",
+  "password": "Password@123",
+  "confirmPassword": "Password@123"
+}
+
+### 2. Register with mismatched confirmPassword (400 Validation Error)
+POST {{baseUrl}}/auth/register
+Content-Type: {{contentType}}
+
+{
+  "email": "client2@example.com",
+  "name": "Nguyen Van B",
+  "phoneNumber": "0901234568",
+  "password": "Password@123",
+  "confirmPassword": "WrongPassword"
+}
+
+### 3. Register with existing email (422 Unprocessable Entity)
+POST {{baseUrl}}/auth/register
+Content-Type: {{contentType}}
+
+{
+  "email": "client1@example.com",
+  "name": "Nguyen Van A",
+  "phoneNumber": "0901234567",
+  "password": "Password@123",
+  "confirmPassword": "Password@123"
+}
