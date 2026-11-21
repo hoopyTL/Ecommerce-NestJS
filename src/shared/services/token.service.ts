@@ -2,18 +2,18 @@ import { Injectable } from '@nestjs/common'
 import { JwtService, JwtSignOptions } from '@nestjs/jwt'
 import { randomUUID } from 'crypto'
 import { envConfig } from '../config/env.config'
-
-export interface TokenPayload {
-  userId: number
-  exp: number
-  iat: number
-}
+import {
+  AccessTokenPayload,
+  AccessTokenPayloadCreate,
+  RefreshTokenPayload,
+  RefreshTokenPayloadCreate,
+} from '../types/jwt.type'
 
 @Injectable()
 export class TokenService {
   constructor(private readonly jwtService: JwtService) {}
 
-  signAccessToken(payload: Omit<TokenPayload, 'exp' | 'iat'>): Promise<string> {
+  signAccessToken(payload: AccessTokenPayloadCreate): Promise<string> {
     return this.jwtService.signAsync(
       { ...payload, uuid: randomUUID() },
       {
@@ -24,7 +24,7 @@ export class TokenService {
     )
   }
 
-  signRefreshToken(payload: Omit<TokenPayload, 'exp' | 'iat'>): Promise<string> {
+  signRefreshToken(payload: RefreshTokenPayloadCreate): Promise<string> {
     return this.jwtService.signAsync(
       { ...payload, uuid: randomUUID() },
       {
@@ -35,14 +35,14 @@ export class TokenService {
     )
   }
 
-  verifyAccessToken(token: string): Promise<TokenPayload> {
-    return this.jwtService.verifyAsync<TokenPayload>(token, {
+  verifyAccessToken(token: string): Promise<AccessTokenPayload> {
+    return this.jwtService.verifyAsync<AccessTokenPayload>(token, {
       secret: envConfig.ACCESS_TOKEN_SECRET,
     })
   }
 
-  verifyRefreshToken(token: string): Promise<TokenPayload> {
-    return this.jwtService.verifyAsync<TokenPayload>(token, {
+  verifyRefreshToken(token: string): Promise<RefreshTokenPayload> {
+    return this.jwtService.verifyAsync<RefreshTokenPayload>(token, {
       secret: envConfig.REFRESH_TOKEN_SECRET,
     })
   }

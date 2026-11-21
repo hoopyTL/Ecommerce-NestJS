@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common'
-import { Device, RefreshToken, User, UserStatus, VerificationCode } from '@prisma/client'
+import { Device, RefreshToken, Role, User, UserStatus, VerificationCode } from '@prisma/client'
 import { TypeOfVerificationCodeType } from 'src/shared/constants/auth.constant'
+import { UniqueUserIdentifier } from 'src/shared/repositories/shared-user.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { RegisterBodyType } from './auth.model'
+import { DeviceType, RegisterBodyType } from './auth.model'
 
 export interface CreateUserPayload {
   email: RegisterBodyType['email']
@@ -76,7 +77,7 @@ export class AuthRepository {
     })
   }
 
-  createDevice(data: { userId: number; userAgent: string; ip: string }): Promise<Device> {
+  createDevice(data: Pick<DeviceType, 'userId' | 'userAgent' | 'ip'>): Promise<Device> {
     return this.prismaService.device.create({
       data,
     })
@@ -85,6 +86,18 @@ export class AuthRepository {
   createRefreshToken(payload: CreateRefreshTokenPayload): Promise<RefreshToken> {
     return this.prismaService.refreshToken.create({
       data: payload,
+    })
+  }
+
+  findUniqueUserIncludeRole(where: UniqueUserIdentifier): Promise<(User & { role: Role }) | null> {
+    return this.prismaService.user.findFirst({
+      where: {
+        ...where,
+        deletedAt: null,
+      },
+      include: {
+        role: true,
+      },
     })
   }
 }

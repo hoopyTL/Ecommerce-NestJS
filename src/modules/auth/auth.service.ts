@@ -117,9 +117,9 @@ export class AuthService {
     return { message: 'OTP sent successfully' }
   }
 
-  async login(body: LoginBodyType): Promise<LoginResType> {
-    // 1. Tìm user dựa trên email
-    const user = await this.sharedUserRepository.findUnique({ email: body.email })
+  async login(body: LoginBodyType & { userAgent: string; ip: string }): Promise<LoginResType> {
+    // 1. Tìm user kèm role dựa trên email
+    const user = await this.authRepository.findUniqueUserIncludeRole({ email: body.email })
     if (!user) {
       throw new UnprocessableEntityException([{ message: 'Email does not exist', path: 'email' }])
     }
@@ -133,12 +133,17 @@ export class AuthService {
     // 3. Tạo Device và cặp JWT tokens
     const device = await this.authRepository.createDevice({
       userId: user.id,
-      userAgent: 'Unknown',
-      ip: '127.0.0.1',
+      userAgent: body.userAgent,
+      ip: body.ip,
     })
 
     const [accessToken, refreshToken] = await Promise.all([
-      this.tokenService.signAccessToken({ userId: user.id }),
+      this.tokenService.signAccessToken({
+        userId: user.id,
+        deviceId: device.id,
+        roleId: user.roleId,
+        roleName: user.role.name,
+      }),
       this.tokenService.signRefreshToken({ userId: user.id }),
     ])
 

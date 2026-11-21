@@ -68,6 +68,7 @@ describe('AuthService', () => {
             deleteVerificationCode: jest.fn(),
             createDevice: jest.fn(),
             createRefreshToken: jest.fn(),
+            findUniqueUserIncludeRole: jest.fn(),
           },
         },
         {
@@ -218,10 +219,28 @@ describe('AuthService', () => {
     const loginBody = {
       email: 'client@example.com',
       password: 'Password123',
+      userAgent: 'Mozilla/5.0',
+      ip: '127.0.0.1',
+    }
+
+    const mockUserWithRole = {
+      ...mockUser,
+      role: {
+        id: 2,
+        name: 'CLIENT',
+        description: 'Client role',
+        isActive: true,
+        createdById: null,
+        updatedById: null,
+        deletedById: null,
+        deletedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
     }
 
     it('should issue tokens and store refresh token on valid credentials', async () => {
-      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueUserIncludeRole.mockResolvedValue(mockUserWithRole)
       hashingService.compare.mockResolvedValue(true)
       authRepo.createDevice.mockResolvedValue({
         id: 10,
@@ -246,18 +265,29 @@ describe('AuthService', () => {
         accessToken: 'mock_access_token',
         refreshToken: 'mock_refresh_token',
       })
-      expect(tokenService.signAccessToken.mock.calls[0][0]).toEqual({ userId: mockUser.id })
+      expect(authRepo.createDevice.mock.calls[0][0]).toEqual({
+        userId: mockUser.id,
+        userAgent: loginBody.userAgent,
+        ip: loginBody.ip,
+      })
+      expect(tokenService.signAccessToken.mock.calls[0][0]).toEqual({
+        userId: mockUser.id,
+        deviceId: 10,
+        roleId: mockUser.roleId,
+        roleName: 'CLIENT',
+      })
+      expect(tokenService.signRefreshToken.mock.calls[0][0]).toEqual({ userId: mockUser.id })
       expect(authRepo.createRefreshToken.mock.calls.length).toBe(1)
     })
 
     it('should throw UnprocessableEntityException if email does not exist', async () => {
-      sharedUserRepo.findUnique.mockResolvedValue(null)
+      authRepo.findUniqueUserIncludeRole.mockResolvedValue(null)
 
       await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
     })
 
     it('should throw UnprocessableEntityException if password is invalid', async () => {
-      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueUserIncludeRole.mockResolvedValue(mockUserWithRole)
       hashingService.compare.mockResolvedValue(false)
 
       await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
