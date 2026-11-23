@@ -9,6 +9,7 @@ import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { TokenService } from 'src/shared/services/token.service'
+import { TwoFactorService } from 'src/shared/services/two-factor.service'
 import { AccessTokenPayloadCreate } from 'src/shared/types/jwt.type'
 import {
   EmailAlreadyExistsException,
@@ -16,11 +17,16 @@ import {
   InvalidOTPException,
   InvalidPasswordException,
   InvalidRefreshTokenException,
+  InvalidTOTPAndCodeException,
+  InvalidTOTPException,
   OTPExpiredException,
   RefreshTokenRevokedException,
+  TOTPAlreadyEnabledException,
+  TOTPNotEnabledException,
   UserNotActiveException,
 } from './auth.error'
 import {
+  DisableTwoFactorBodyType,
   ForgotPasswordBodyType,
   LoginBodyType,
   LoginResType,
@@ -29,6 +35,7 @@ import {
   RegisterBodyType,
   RegisterResType,
   SendOTPBodyType,
+  TwoFactorSetupResType,
 } from './auth.model'
 import { AuthRepository } from './auth.repo'
 import { RolesService } from './roles.service'
@@ -42,6 +49,7 @@ export class AuthService {
     private readonly authRepository: AuthRepository,
     private readonly rolesService: RolesService,
     private readonly tokenService: TokenService,
+    private readonly twoFactorService: TwoFactorService,
   ) {}
 
   async register(body: RegisterBodyType): Promise<RegisterResType> {
@@ -152,7 +160,18 @@ export class AuthService {
       throw InvalidPasswordException
     }
 
-    // 3. Tạo Device và cặp JWT tokens
+    // 3. Nếu user đã bật 2FA thì bắt buộc xác thực TOTP hoặc OTP email (LOGIN)
+    if (user.totpSecret) {
+      await this.verifyTwoFactorOrOTP({
+        email: user.email,
+        totpSecret: user.totpSecret,
+        totpCode: body.totpCode,
+        code: body.code,
+        otpType: TypeOfVerificationCode.LOGIN,
+      })
+    }
+
+    // 4. Tạo Device và cặp JWT tokens
     const device = await this.authRepository.createDevice({
       userId: user.id,
       userAgent: body.userAgent,
@@ -292,5 +311,79 @@ export class AuthService {
 
     // 4. Trả về thông báo
     return { message: 'Password reset successfully' }
+  }
+
+  private async verifyTwoFactorOrOTP(params: {
+    email: string
+    totpSecret: string
+    totpCode?: string
+    code?: string
+    otpType: TypeOfVerificationCodeType
+  }): Promise<void> {
+    const { email, totpSecret, totpCode, code, otpType } = params
+
+    if (totpCode) {
+      const isValid = this.twoFactorService.verifyTOTP({
+        email,
+        secret: totpSecret,
+        token: totpCode,
+      })
+      if (!isValid) {
+        throw InvalidTOTPException
+      }
+      return
+    }
+
+    if (code) {
+      await this.validateVerificationCode({ email, code, type: otpType })
+      await this.authRepository.deleteVerificationCode({
+        email_type: { email, type: otpType },
+      })
+      return
+    }
+
+    throw InvalidTOTPAndCodeException
+  }
+
+  async setupTwoFactorAuth(userId: number): Promise<TwoFactorSetupResType> {
+    // 1. Lấy thông tin user và kiểm tra đã bật 2FA chưa
+    const user = await this.sharedUserRepository.findUnique({ id: userId })
+    if (!user) {
+      throw EmailNotFoundException
+    }
+    if (user.totpSecret) {
+      throw TOTPAlreadyEnabledException
+    }
+
+    // 2. Sinh secret & URI cho Google Authenticator rồi lưu vào DB
+    const { secret, uri } = this.twoFactorService.generateTOTPSecret(user.email)
+    await this.authRepository.updateUser({ id: user.id }, { totpSecret: secret })
+
+    return { secret, uri }
+  }
+
+  async disableTwoFactorAuth(body: DisableTwoFactorBodyType & { userId: number }): Promise<MessageResType> {
+    // 1. Lấy thông tin user và kiểm tra 2FA có đang bật không
+    const user = await this.sharedUserRepository.findUnique({ id: body.userId })
+    if (!user) {
+      throw EmailNotFoundException
+    }
+    if (!user.totpSecret) {
+      throw TOTPNotEnabledException
+    }
+
+    // 2. Xác thực bằng mã TOTP hoặc OTP email (DISABLE_2FA)
+    await this.verifyTwoFactorOrOTP({
+      email: user.email,
+      totpSecret: user.totpSecret,
+      totpCode: body.totpCode,
+      code: body.code,
+      otpType: TypeOfVerificationCode.DISABLE_2FA,
+    })
+
+    // 3. Xóa totpSecret khỏi DB để tắt 2FA
+    await this.authRepository.updateUser({ id: user.id }, { totpSecret: null })
+
+    return { message: '2FA disabled successfully' }
   }
 }
