@@ -1,0 +1,51 @@
+@baseUrl = http://localhost:3000/api/v1
+@contentType = application/json
+@accessToken = <paste_access_token_here>
+
+### 1. Get all languages (requires Access Token)
+GET {{baseUrl}}/languages
+Authorization: Bearer {{accessToken}}
+
+### 2. Get language detail by id (requires Access Token)
+GET {{baseUrl}}/languages/vi
+Authorization: Bearer {{accessToken}}
+
+### 3. Create a new language (Success)
+POST {{baseUrl}}/languages
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "id": "vi",
+  "name": "Tiếng Việt"
+}
+
+### 4. Create duplicate language (422 Unprocessable Entity - Error.LanguageAlreadyExists)
+POST {{baseUrl}}/languages
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "id": "vi",
+  "name": "Tiếng Việt"
+}
+
+### 5. Update language name (Success)
+PUT {{baseUrl}}/languages/vi
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Vietnamese"
+}
+
+### 6. Delete language (Success - Hard Delete)
+DELETE {{baseUrl}}/languages/vi
+Authorization: Bearer {{accessToken}}
+
+### 7. Get non-existent language (404 Not Found - Error.NotFoundRecord)
+GET {{baseUrl}}/languages/xx
+Authorization: Bearer {{accessToken}}
+
+### 8. Unauthorized request without Bearer token (401 Unauthorized)
+GET {{baseUrl}}/languages
