@@ -26,6 +26,12 @@ const envSchema = z.object({
   ACCESS_TOKEN_EXPIRES_IN: z.string().min(1).default('15m'),
   REFRESH_TOKEN_SECRET: z.string().min(16),
   REFRESH_TOKEN_EXPIRES_IN: z.string().min(1).default('7d'),
+
+  // Google OAuth 2.0
+  GOOGLE_CLIENT_ID: z.string().optional().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
+  GOOGLE_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/auth/google/callback'),
+  GOOGLE_CLIENT_REDIRECT_URI: z.string().url().default('http://localhost:3300/oauth-google-callback'),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>

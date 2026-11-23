@@ -129,3 +129,6 @@ Authorization: Bearer <paste_access_token_here>
 {
   "refreshToken": "invalid_refresh_token"
 }
+
+### 14. Get Google OAuth Login URL (open returned url in browser)
+GET {{baseUrl}}/auth/google-link
