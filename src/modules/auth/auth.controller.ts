@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Ip, Post } from '@nestjs/common'
-import { ApiOperation, ApiTags } from '@nestjs/swagger'
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { IsPublic } from 'src/common/decorators/is-public.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
@@ -66,6 +66,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout and revoke refresh token' })
   @ZodSerializerDto(MessageResDTO)
   @ResponseMessage('Logout successfully')

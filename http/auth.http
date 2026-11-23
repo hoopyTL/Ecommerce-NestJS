@@ -112,9 +112,10 @@ Content-Type: {{contentType}}
   "refreshToken": "invalid_refresh_token"
 }
 
-### 12. Logout (Success - replace with refreshToken from login/refresh response)
+### 12. Logout (Success - replace with accessToken and refreshToken from login/refresh response)
 POST {{baseUrl}}/auth/logout
 Content-Type: {{contentType}}
+Authorization: Bearer <paste_access_token_here>
 
 {
   "refreshToken": "<paste_refresh_token_here>"
@@ -123,6 +124,7 @@ Content-Type: {{contentType}}
 ### 13. Logout with invalid/revoked token (401 Unauthorized)
 POST {{baseUrl}}/auth/logout
 Content-Type: {{contentType}}
+Authorization: Bearer <paste_access_token_here>
 
 {
   "refreshToken": "invalid_refresh_token"
