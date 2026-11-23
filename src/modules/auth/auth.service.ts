@@ -1,15 +1,25 @@
-import { Injectable, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { RefreshToken } from '@prisma/client'
 import * as ms from 'ms'
 import { envConfig } from 'src/shared/config/env.config'
 import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
-import { generateOTP } from 'src/shared/helpers'
+import { generateOTP, isNotFoundPrismaError } from 'src/shared/helpers'
 import { MessageResType } from 'src/shared/models/res.model'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { TokenService } from 'src/shared/services/token.service'
 import { AccessTokenPayloadCreate } from 'src/shared/types/jwt.type'
+import {
+  EmailAlreadyExistsException,
+  EmailNotFoundException,
+  InvalidOTPException,
+  InvalidPasswordException,
+  InvalidRefreshTokenException,
+  OTPExpiredException,
+  RefreshTokenRevokedException,
+  UserNotActiveException,
+} from './auth.error'
 import {
   LoginBodyType,
   LoginResType,
@@ -37,7 +47,7 @@ export class AuthService {
     // 1. Kiểm tra email đã tồn tại chưa
     const existingUser = await this.sharedUserRepository.findUnique({ email: body.email })
     if (existingUser) {
-      throw new UnprocessableEntityException([{ message: 'Email already exists', path: 'email' }])
+      throw EmailAlreadyExistsException
     }
 
     // 2. Xác thực mã OTP (tồn tại, khớp mã và còn hạn)
@@ -86,11 +96,11 @@ export class AuthService {
     })
 
     if (!verificationCode || verificationCode.code !== payload.code) {
-      throw new UnprocessableEntityException([{ message: 'Invalid OTP code', path: 'code' }])
+      throw InvalidOTPException
     }
 
     if (verificationCode.expiresAt < new Date()) {
-      throw new UnprocessableEntityException([{ message: 'OTP code has expired', path: 'code' }])
+      throw OTPExpiredException
     }
   }
 
@@ -99,11 +109,11 @@ export class AuthService {
     const existingUser = await this.sharedUserRepository.findUnique({ email: body.email })
 
     if (body.type === TypeOfVerificationCode.REGISTER && existingUser) {
-      throw new UnprocessableEntityException([{ message: 'Email already exists', path: 'email' }])
+      throw EmailAlreadyExistsException
     }
 
     if (body.type !== TypeOfVerificationCode.REGISTER && !existingUser) {
-      throw new UnprocessableEntityException([{ message: 'Email does not exist', path: 'email' }])
+      throw EmailNotFoundException
     }
 
     // 2. Sinh OTP 6 số và tính thời gian hết hạn
@@ -132,13 +142,13 @@ export class AuthService {
     // 1. Tìm user kèm role dựa trên email
     const user = await this.authRepository.findUniqueUserIncludeRole({ email: body.email })
     if (!user) {
-      throw new UnprocessableEntityException([{ message: 'Email does not exist', path: 'email' }])
+      throw EmailNotFoundException
     }
 
     // 2. Kiểm tra mật khẩu
     const isPasswordValid = await this.hashingService.compare(body.password, user.password)
     if (!isPasswordValid) {
-      throw new UnprocessableEntityException([{ message: 'Invalid password', path: 'password' }])
+      throw InvalidPasswordException
     }
 
     // 3. Tạo Device và cặp JWT tokens
@@ -184,7 +194,7 @@ export class AuthService {
       const decoded = await this.tokenService.verifyRefreshToken(refreshToken)
       userId = decoded.userId
     } catch {
-      throw new UnauthorizedException('Invalid refresh token')
+      throw InvalidRefreshTokenException
     }
 
     // 2. Kiểm tra refreshToken còn tồn tại trong DB kèm thông tin user + role
@@ -192,7 +202,7 @@ export class AuthService {
       token: refreshToken,
     })
     if (!refreshTokenInDb) {
-      throw new UnauthorizedException('Refresh token has been revoked')
+      throw RefreshTokenRevokedException
     }
 
     const {
@@ -201,7 +211,7 @@ export class AuthService {
     } = refreshTokenInDb
 
     if (deletedAt || status !== UserStatus.ACTIVE) {
-      throw new UnauthorizedException('User account is not active')
+      throw UserNotActiveException
     }
 
     // 3. Cập nhật thông tin Device và xóa refreshToken cũ (Rotation)
@@ -228,7 +238,7 @@ export class AuthService {
     try {
       await this.tokenService.verifyRefreshToken(refreshToken)
     } catch {
-      throw new UnauthorizedException('Invalid refresh token')
+      throw InvalidRefreshTokenException
     }
 
     // 2. Xóa refreshToken khỏi DB (lấy deviceId từ bản ghi vừa xóa)
@@ -237,8 +247,11 @@ export class AuthService {
       deletedRefreshToken = await this.authRepository.deleteRefreshToken({
         token: refreshToken,
       })
-    } catch {
-      throw new UnauthorizedException('Refresh token has been revoked')
+    } catch (error) {
+      if (isNotFoundPrismaError(error)) {
+        throw RefreshTokenRevokedException
+      }
+      throw error
     }
 
     // 3. Cập nhật Device là không còn hoạt động

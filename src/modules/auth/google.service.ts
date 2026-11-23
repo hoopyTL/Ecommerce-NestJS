@@ -5,6 +5,7 @@ import { google } from 'googleapis'
 import { envConfig } from 'src/shared/config/env.config'
 import { UserStatus } from 'src/shared/constants/auth.constant'
 import { HashingService } from 'src/shared/services/hashing.service'
+import { GoogleEmailNotFoundException, UserNotActiveException } from './auth.error'
 import { GetAuthorizationUrlResType, GoogleAuthStateType, LoginResType } from './auth.model'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
@@ -77,7 +78,7 @@ export class GoogleService {
     const { data } = await oauth2.userinfo.get()
 
     if (!data.email) {
-      throw new Error('Cannot get email from Google account')
+      throw GoogleEmailNotFoundException
     }
 
     // 4. Tìm user theo email; nếu chưa tồn tại thì tự động tạo tài khoản CLIENT mới
@@ -100,7 +101,7 @@ export class GoogleService {
         avatar: data.picture ?? null,
       })
     } else if (user.status !== UserStatus.ACTIVE) {
-      throw new Error('User account is not active')
+      throw UserNotActiveException
     }
 
     // 5. Ghi nhận thiết bị đăng nhập và phát hành cặp JWT riêng của hệ thống
