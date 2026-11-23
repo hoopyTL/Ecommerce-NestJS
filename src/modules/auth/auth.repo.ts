@@ -145,4 +145,11 @@ export class AuthRepository {
       where,
     })
   }
+
+  updateUser(where: { id: number }, data: Partial<Pick<User, 'password' | 'totpSecret' | 'status'>>): Promise<User> {
+    return this.prismaService.user.update({
+      where,
+      data,
+    })
+  }
 }

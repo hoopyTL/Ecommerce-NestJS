@@ -5,8 +5,16 @@ import { EmailService } from './services/email.service'
 import { HashingService } from './services/hashing.service'
 import { PrismaService } from './services/prisma.service'
 import { TokenService } from './services/token.service'
+import { TwoFactorService } from './services/two-factor.service'
 
-const sharedServices = [PrismaService, HashingService, EmailService, TokenService, SharedUserRepository]
+const sharedServices = [
+  PrismaService,
+  HashingService,
+  EmailService,
+  TokenService,
+  TwoFactorService,
+  SharedUserRepository,
+]
 
 @Global()
 @Module({

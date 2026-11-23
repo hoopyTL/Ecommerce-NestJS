@@ -2,12 +2,15 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post, Query, Res } fro
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { Response } from 'express'
 import { ZodSerializerDto } from 'nestjs-zod'
+import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { IsPublic } from 'src/common/decorators/is-public.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import { UserAgent } from 'src/common/decorators/user-agent.decorator'
 import { envConfig } from 'src/shared/config/env.config'
 import { MessageResDTO } from 'src/shared/dtos/res.dto'
 import {
+  DisableTwoFactorBodyDTO,
+  ForgotPasswordBodyDTO,
   GetAuthorizationUrlResDTO,
   LoginBodyDTO,
   LoginResDTO,
@@ -17,6 +20,7 @@ import {
   RegisterBodyDTO,
   RegisterResDTO,
   SendOTPBodyDTO,
+  TwoFactorSetupResDTO,
 } from './auth.dto'
 import { AuthService } from './auth.service'
 import { GoogleService } from './google.service'
@@ -116,5 +120,35 @@ export class AuthController {
       const message = err instanceof Error ? err.message : 'Google authentication failed'
       return res.redirect(`${envConfig.GOOGLE_CLIENT_REDIRECT_URI}?errorMessage=${encodeURIComponent(message)}`)
     }
+  }
+
+  @Post('forgot-password')
+  @IsPublic()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reset password using OTP' })
+  @ZodSerializerDto(MessageResDTO)
+  @ResponseMessage('Password reset successfully')
+  forgotPassword(@Body() body: ForgotPasswordBodyDTO) {
+    return this.authService.forgotPassword(body)
+  }
+
+  @Post('2fa/setup')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Enable 2FA TOTP and get secret URI' })
+  @ZodSerializerDto(TwoFactorSetupResDTO)
+  @ResponseMessage('2FA setup successfully')
+  setupTwoFactorAuth(@ActiveUser('userId') userId: number) {
+    return this.authService.setupTwoFactorAuth(userId)
+  }
+
+  @Post('2fa/disable')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Disable 2FA TOTP' })
+  @ZodSerializerDto(MessageResDTO)
+  @ResponseMessage('2FA disabled successfully')
+  disableTwoFactorAuth(@Body() body: DisableTwoFactorBodyDTO, @ActiveUser('userId') userId: number) {
+    return this.authService.disableTwoFactorAuth({ ...body, userId })
   }
 }

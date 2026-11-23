@@ -6,6 +6,7 @@ import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { TokenService } from 'src/shared/services/token.service'
+import { TwoFactorService } from 'src/shared/services/two-factor.service'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
 import { RolesService } from './roles.service'
@@ -18,6 +19,7 @@ describe('AuthService', () => {
   let hashingService: jest.Mocked<HashingService>
   let rolesService: jest.Mocked<RolesService>
   let tokenService: jest.Mocked<TokenService>
+  let twoFactorService: jest.Mocked<TwoFactorService>
 
   const mockUser = {
     id: 1,
@@ -73,6 +75,7 @@ describe('AuthService', () => {
             findUniqueRefreshTokenIncludeUserRole: jest.fn(),
             updateDevice: jest.fn(),
             deleteRefreshToken: jest.fn(),
+            updateUser: jest.fn(),
           },
         },
         {
@@ -89,6 +92,13 @@ describe('AuthService', () => {
             verifyRefreshToken: jest.fn(),
           },
         },
+        {
+          provide: TwoFactorService,
+          useValue: {
+            generateTOTPSecret: jest.fn(),
+            verifyTOTP: jest.fn(),
+          },
+        },
       ],
     }).compile()
 
@@ -99,6 +109,7 @@ describe('AuthService', () => {
     hashingService = module.get(HashingService)
     rolesService = module.get(RolesService)
     tokenService = module.get(TokenService)
+    twoFactorService = module.get(TwoFactorService)
   })
 
   describe('register', () => {
@@ -454,6 +465,270 @@ describe('AuthService', () => {
       )
 
       await expect(service.logout('revoked_token')).rejects.toThrow(UnauthorizedException)
+    })
+  })
+
+  describe('forgotPassword', () => {
+    const forgotPasswordBody = {
+      email: 'client@example.com',
+      code: '123456',
+      newPassword: 'NewPassword@123',
+      confirmNewPassword: 'NewPassword@123',
+    }
+
+    it('should reset password and delete used FORGOT_PASSWORD OTP', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '123456',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(),
+      })
+      hashingService.hash.mockResolvedValue('new_hashed_password')
+      authRepo.updateUser.mockResolvedValue({ ...mockUser, password: 'new_hashed_password' })
+      authRepo.deleteVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '123456',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+
+      const result = await service.forgotPassword(forgotPasswordBody)
+
+      expect(result).toEqual({ message: 'Password reset successfully' })
+      expect(hashingService.hash.mock.calls[0][0]).toBe(forgotPasswordBody.newPassword)
+      expect(authRepo.updateUser.mock.calls[0]).toEqual([{ id: mockUser.id }, { password: 'new_hashed_password' }])
+      expect(authRepo.deleteVerificationCode.mock.calls[0][0]).toEqual({
+        email_type: {
+          email: forgotPasswordBody.email,
+          type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        },
+      })
+    })
+
+    it('should throw UnprocessableEntityException when email does not exist', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(null)
+
+      await expect(service.forgotPassword(forgotPasswordBody)).rejects.toThrow(UnprocessableEntityException)
+    })
+
+    it('should throw UnprocessableEntityException when OTP is invalid or expired', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '999999',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(),
+      })
+
+      await expect(service.forgotPassword(forgotPasswordBody)).rejects.toThrow(UnprocessableEntityException)
+    })
+  })
+
+  describe('2FA (TOTP)', () => {
+    describe('setupTwoFactorAuth', () => {
+      it('should generate secret and URI, save totpSecret, and return them', async () => {
+        sharedUserRepo.findUnique.mockResolvedValue({ ...mockUser, totpSecret: null })
+        twoFactorService.generateTOTPSecret.mockReturnValue({
+          secret: 'BASE32SECRET',
+          uri: 'otpauth://totp/Ecommerce:client@example.com?secret=BASE32SECRET',
+        })
+        authRepo.updateUser.mockResolvedValue({ ...mockUser, totpSecret: 'BASE32SECRET' })
+
+        const result = await service.setupTwoFactorAuth(mockUser.id)
+
+        expect(result).toEqual({
+          secret: 'BASE32SECRET',
+          uri: 'otpauth://totp/Ecommerce:client@example.com?secret=BASE32SECRET',
+        })
+        expect(authRepo.updateUser.mock.calls[0]).toEqual([{ id: mockUser.id }, { totpSecret: 'BASE32SECRET' }])
+      })
+
+      it('should throw UnprocessableEntityException if 2FA is already enabled', async () => {
+        sharedUserRepo.findUnique.mockResolvedValue({ ...mockUser, totpSecret: 'EXISTING_SECRET' })
+
+        await expect(service.setupTwoFactorAuth(mockUser.id)).rejects.toThrow(UnprocessableEntityException)
+      })
+    })
+
+    describe('disableTwoFactorAuth', () => {
+      it('should disable 2FA with a valid totpCode', async () => {
+        sharedUserRepo.findUnique.mockResolvedValue({ ...mockUser, totpSecret: 'BASE32SECRET' })
+        twoFactorService.verifyTOTP.mockReturnValue(true)
+        authRepo.updateUser.mockResolvedValue({ ...mockUser, totpSecret: null })
+
+        const result = await service.disableTwoFactorAuth({ userId: mockUser.id, totpCode: '123456' })
+
+        expect(result).toEqual({ message: '2FA disabled successfully' })
+        expect(twoFactorService.verifyTOTP.mock.calls[0][0]).toEqual({
+          email: mockUser.email,
+          secret: 'BASE32SECRET',
+          token: '123456',
+        })
+        expect(authRepo.updateUser.mock.calls[0]).toEqual([{ id: mockUser.id }, { totpSecret: null }])
+      })
+
+      it('should disable 2FA with a valid DISABLE_2FA email OTP code', async () => {
+        sharedUserRepo.findUnique.mockResolvedValue({ ...mockUser, totpSecret: 'BASE32SECRET' })
+        authRepo.findUniqueVerificationCode.mockResolvedValue({
+          id: 1,
+          email: mockUser.email,
+          code: '654321',
+          type: TypeOfVerificationCode.DISABLE_2FA,
+          expiresAt: new Date(Date.now() + 60_000),
+          createdAt: new Date(),
+        })
+        authRepo.deleteVerificationCode.mockResolvedValue({
+          id: 1,
+          email: mockUser.email,
+          code: '654321',
+          type: TypeOfVerificationCode.DISABLE_2FA,
+          expiresAt: new Date(),
+          createdAt: new Date(),
+        })
+        authRepo.updateUser.mockResolvedValue({ ...mockUser, totpSecret: null })
+
+        const result = await service.disableTwoFactorAuth({ userId: mockUser.id, code: '654321' })
+
+        expect(result).toEqual({ message: '2FA disabled successfully' })
+        expect(authRepo.deleteVerificationCode.mock.calls[0][0]).toEqual({
+          email_type: { email: mockUser.email, type: TypeOfVerificationCode.DISABLE_2FA },
+        })
+        expect(authRepo.updateUser.mock.calls[0]).toEqual([{ id: mockUser.id }, { totpSecret: null }])
+      })
+
+      it('should throw UnprocessableEntityException if 2FA is not enabled', async () => {
+        sharedUserRepo.findUnique.mockResolvedValue({ ...mockUser, totpSecret: null })
+
+        await expect(service.disableTwoFactorAuth({ userId: mockUser.id, totpCode: '123456' })).rejects.toThrow(
+          UnprocessableEntityException,
+        )
+      })
+    })
+
+    describe('login with 2FA enabled', () => {
+      const mock2FAUserWithRole = {
+        ...mockUser,
+        totpSecret: 'BASE32SECRET',
+        role: {
+          id: 2,
+          name: 'CLIENT',
+          description: 'Client role',
+          isActive: true,
+          createdById: null,
+          updatedById: null,
+          deletedById: null,
+          deletedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+
+      const baseLoginBody = {
+        email: 'client@example.com',
+        password: 'Password123',
+        userAgent: 'Mozilla/5.0',
+        ip: '127.0.0.1',
+      }
+
+      it('should throw UnprocessableEntityException when neither totpCode nor code is provided', async () => {
+        authRepo.findUniqueUserIncludeRole.mockResolvedValue(mock2FAUserWithRole)
+        hashingService.compare.mockResolvedValue(true)
+
+        await expect(service.login(baseLoginBody)).rejects.toThrow(UnprocessableEntityException)
+      })
+
+      it('should throw UnprocessableEntityException when totpCode is invalid', async () => {
+        authRepo.findUniqueUserIncludeRole.mockResolvedValue(mock2FAUserWithRole)
+        hashingService.compare.mockResolvedValue(true)
+        twoFactorService.verifyTOTP.mockReturnValue(false)
+
+        await expect(service.login({ ...baseLoginBody, totpCode: '000000' })).rejects.toThrow(
+          UnprocessableEntityException,
+        )
+      })
+
+      it('should issue tokens when totpCode is valid', async () => {
+        authRepo.findUniqueUserIncludeRole.mockResolvedValue(mock2FAUserWithRole)
+        hashingService.compare.mockResolvedValue(true)
+        twoFactorService.verifyTOTP.mockReturnValue(true)
+        authRepo.createDevice.mockResolvedValue({
+          id: 10,
+          userId: mockUser.id,
+          userAgent: baseLoginBody.userAgent,
+          ip: baseLoginBody.ip,
+          lastActive: new Date(),
+          createdAt: new Date(),
+          isActive: true,
+        })
+        authRepo.createRefreshToken.mockResolvedValue({
+          token: 'mock_refresh_token',
+          userId: mockUser.id,
+          deviceId: 10,
+          expiresAt: new Date(),
+          createdAt: new Date(),
+        })
+
+        const result = await service.login({ ...baseLoginBody, totpCode: '123456' })
+
+        expect(result).toEqual({
+          accessToken: 'mock_access_token',
+          refreshToken: 'mock_refresh_token',
+        })
+      })
+
+      it('should issue tokens and delete OTP when LOGIN email OTP code is valid', async () => {
+        authRepo.findUniqueUserIncludeRole.mockResolvedValue(mock2FAUserWithRole)
+        hashingService.compare.mockResolvedValue(true)
+        authRepo.findUniqueVerificationCode.mockResolvedValue({
+          id: 1,
+          email: mockUser.email,
+          code: '654321',
+          type: TypeOfVerificationCode.LOGIN,
+          expiresAt: new Date(Date.now() + 60_000),
+          createdAt: new Date(),
+        })
+        authRepo.deleteVerificationCode.mockResolvedValue({
+          id: 1,
+          email: mockUser.email,
+          code: '654321',
+          type: TypeOfVerificationCode.LOGIN,
+          expiresAt: new Date(),
+          createdAt: new Date(),
+        })
+        authRepo.createDevice.mockResolvedValue({
+          id: 10,
+          userId: mockUser.id,
+          userAgent: baseLoginBody.userAgent,
+          ip: baseLoginBody.ip,
+          lastActive: new Date(),
+          createdAt: new Date(),
+          isActive: true,
+        })
+        authRepo.createRefreshToken.mockResolvedValue({
+          token: 'mock_refresh_token',
+          userId: mockUser.id,
+          deviceId: 10,
+          expiresAt: new Date(),
+          createdAt: new Date(),
+        })
+
+        const result = await service.login({ ...baseLoginBody, code: '654321' })
+
+        expect(authRepo.deleteVerificationCode.mock.calls[0][0]).toEqual({
+          email_type: { email: mockUser.email, type: TypeOfVerificationCode.LOGIN },
+        })
+        expect(result).toEqual({
+          accessToken: 'mock_access_token',
+          refreshToken: 'mock_refresh_token',
+        })
+      })
     })
   })
 })
