@@ -73,6 +73,7 @@ describe('AuthService', () => {
             findUniqueRefreshTokenIncludeUserRole: jest.fn(),
             updateDevice: jest.fn(),
             deleteRefreshToken: jest.fn(),
+            updateUser: jest.fn(),
           },
         },
         {
@@ -454,6 +455,69 @@ describe('AuthService', () => {
       )
 
       await expect(service.logout('revoked_token')).rejects.toThrow(UnauthorizedException)
+    })
+  })
+
+  describe('forgotPassword', () => {
+    const forgotPasswordBody = {
+      email: 'client@example.com',
+      code: '123456',
+      newPassword: 'NewPassword@123',
+      confirmNewPassword: 'NewPassword@123',
+    }
+
+    it('should reset password and delete used FORGOT_PASSWORD OTP', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '123456',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(),
+      })
+      hashingService.hash.mockResolvedValue('new_hashed_password')
+      authRepo.updateUser.mockResolvedValue({ ...mockUser, password: 'new_hashed_password' })
+      authRepo.deleteVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '123456',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+
+      const result = await service.forgotPassword(forgotPasswordBody)
+
+      expect(result).toEqual({ message: 'Password reset successfully' })
+      expect(hashingService.hash.mock.calls[0][0]).toBe(forgotPasswordBody.newPassword)
+      expect(authRepo.updateUser.mock.calls[0]).toEqual([{ id: mockUser.id }, { password: 'new_hashed_password' }])
+      expect(authRepo.deleteVerificationCode.mock.calls[0][0]).toEqual({
+        email_type: {
+          email: forgotPasswordBody.email,
+          type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        },
+      })
+    })
+
+    it('should throw UnprocessableEntityException when email does not exist', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(null)
+
+      await expect(service.forgotPassword(forgotPasswordBody)).rejects.toThrow(UnprocessableEntityException)
+    })
+
+    it('should throw UnprocessableEntityException when OTP is invalid or expired', async () => {
+      sharedUserRepo.findUnique.mockResolvedValue(mockUser)
+      authRepo.findUniqueVerificationCode.mockResolvedValue({
+        id: 1,
+        email: forgotPasswordBody.email,
+        code: '999999',
+        type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(),
+      })
+
+      await expect(service.forgotPassword(forgotPasswordBody)).rejects.toThrow(UnprocessableEntityException)
     })
   })
 })

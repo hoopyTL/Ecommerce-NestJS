@@ -73,7 +73,7 @@ POST {{baseUrl}}/auth/otp
 Content-Type: {{contentType}}
 
 {
-  "email": "admin@ecommerce.local",
+  "email": "nguyenvanhop248@gmail.com",
   "type": "FORGOT_PASSWORD"
 }
 
@@ -132,3 +132,14 @@ Authorization: Bearer <paste_access_token_here>
 
 ### 14. Get Google OAuth Login URL (open returned url in browser)
 GET {{baseUrl}}/auth/google-link
+
+### 15. Forgot Password (Success - send OTP with type FORGOT_PASSWORD first)
+POST {{baseUrl}}/auth/forgot-password
+Content-Type: {{contentType}}
+
+{
+  "email": "nguyenvanhop248@gmail.com",
+  "code": "855803",
+  "newPassword": "NewPassword@123456",
+  "confirmNewPassword": "NewPassword@123456"
+}
