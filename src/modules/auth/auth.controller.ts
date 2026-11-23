@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Ip, Post } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ZodSerializerDto } from 'nestjs-zod'
+import { IsPublic } from 'src/common/decorators/is-public.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import { UserAgent } from 'src/common/decorators/user-agent.decorator'
 import { MessageResDTO } from 'src/shared/dtos/res.dto'
@@ -22,6 +23,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
+  @IsPublic()
   @ApiOperation({ summary: 'Register a new client account' })
   @ZodSerializerDto(RegisterResDTO)
   @ResponseMessage('User registered successfully')
@@ -30,6 +32,7 @@ export class AuthController {
   }
 
   @Post('otp')
+  @IsPublic()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send OTP to email' })
   @ResponseMessage('OTP sent successfully')
@@ -38,6 +41,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @IsPublic()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })
   @ZodSerializerDto(LoginResDTO)
@@ -47,6 +51,7 @@ export class AuthController {
   }
 
   @Post('refresh-token')
+  @IsPublic()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refresh access token' })
   @ZodSerializerDto(RefreshTokenResDTO)

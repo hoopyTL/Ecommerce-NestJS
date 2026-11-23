@@ -14,3 +14,6 @@ export const UserStatus = {
 } as const
 
 export type UserStatusType = (typeof UserStatus)[keyof typeof UserStatus]
+
+export const REQUEST_USER_KEY = 'user'
+export const IS_PUBLIC_KEY = 'isPublic'

@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { AppService, HealthCheckResult } from './app.service'
+import { IsPublic } from './common/decorators/is-public.decorator'
 import { ResponseMessage } from './common/decorators/response-message.decorator'
 
 @ApiTags('Health')
@@ -9,6 +10,7 @@ export class AppController {
   constructor(private readonly appService: AppService) {}
 
   @Get('health')
+  @IsPublic()
   @ApiOperation({ summary: 'Check API health status' })
   @ResponseMessage('API is healthy')
   getHealthCheck(): HealthCheckResult {

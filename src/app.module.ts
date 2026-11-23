@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common'
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod'
 import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
+import { AccessTokenGuard } from './common/guards/access-token.guard'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
 import { SharedModule } from './shared/shared.module'
 import { AuthModule } from './modules/auth/auth.module'
@@ -28,6 +29,10 @@ import { AuthModule } from './modules/auth/auth.module'
     {
       provide: APP_FILTER,
       useClass: HttpExceptionFilter,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AccessTokenGuard,
     },
   ],
 })
