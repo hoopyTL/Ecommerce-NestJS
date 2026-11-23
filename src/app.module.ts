@@ -8,9 +8,10 @@ import { AccessTokenGuard } from './common/guards/access-token.guard'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
 import { SharedModule } from './shared/shared.module'
 import { AuthModule } from './modules/auth/auth.module'
+import { LanguageModule } from './modules/languages/language.module'
 
 @Module({
-  imports: [SharedModule, AuthModule],
+  imports: [SharedModule, AuthModule, LanguageModule],
   controllers: [AppController],
   providers: [
     AppService,
