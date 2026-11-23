@@ -157,7 +157,7 @@ export class AuthService {
     })
   }
 
-  private async generateTokens(payload: AccessTokenPayloadCreate): Promise<LoginResType> {
+  async generateTokens(payload: AccessTokenPayloadCreate): Promise<LoginResType> {
     const [accessToken, refreshToken] = await Promise.all([
       this.tokenService.signAccessToken(payload),
       this.tokenService.signRefreshToken({ userId: payload.userId }),

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
+import { GoogleService } from './google.service'
 
 describe('AuthController', () => {
   let controller: AuthController
@@ -13,6 +14,13 @@ describe('AuthController', () => {
           provide: AuthService,
           useValue: {
             register: jest.fn(),
+          },
+        },
+        {
+          provide: GoogleService,
+          useValue: {
+            getAuthorizationUrl: jest.fn(),
+            googleCallback: jest.fn(),
           },
         },
       ],

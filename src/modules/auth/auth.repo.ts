@@ -11,6 +11,7 @@ export interface CreateUserPayload {
   phoneNumber: RegisterBodyType['phoneNumber']
   password: string
   roleId: number
+  avatar?: string | null
 }
 
 export interface CreateVerificationCodePayload {
@@ -45,6 +46,18 @@ export class AuthRepository {
       data: {
         ...data,
         status: UserStatus.ACTIVE,
+      },
+    })
+  }
+
+  createUserIncludeRole(data: CreateUserPayload): Promise<User & { role: Role }> {
+    return this.prismaService.user.create({
+      data: {
+        ...data,
+        status: UserStatus.ACTIVE,
+      },
+      include: {
+        role: true,
       },
     })
   }

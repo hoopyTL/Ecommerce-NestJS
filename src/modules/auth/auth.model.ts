@@ -102,6 +102,10 @@ export const DeviceSchema = z.object({
   isActive: z.boolean(),
 })
 
+export const GetAuthorizationUrlResSchema = z.object({
+  url: z.string().url(),
+})
+
 export type UserType = z.infer<typeof UserSchema>
 export type RegisterBodyType = z.infer<typeof RegisterBodySchema>
 export type RegisterResType = z.infer<typeof RegisterResSchema>
@@ -114,3 +118,8 @@ export type RefreshTokenBodyType = z.infer<typeof RefreshTokenBodySchema>
 export type RefreshTokenResType = z.infer<typeof RefreshTokenResSchema>
 export type LogoutBodyType = z.infer<typeof LogoutBodySchema>
 export type DeviceType = z.infer<typeof DeviceSchema>
+export type GetAuthorizationUrlResType = z.infer<typeof GetAuthorizationUrlResSchema>
+export type GoogleAuthStateType = {
+  userAgent: string
+  ip: string
+}
