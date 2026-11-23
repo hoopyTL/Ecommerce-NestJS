@@ -100,4 +100,36 @@ export class AuthRepository {
       },
     })
   }
+
+  // join with user and role table
+  findUniqueRefreshTokenIncludeUserRole(where: {
+    token: string
+  }): Promise<(RefreshToken & { user: User & { role: Role } }) | null> {
+    return this.prismaService.refreshToken.findUnique({
+      where,
+      include: {
+        user: {
+          include: {
+            role: true,
+          },
+        },
+      },
+    })
+  }
+
+  updateDevice(
+    deviceId: number,
+    data: Partial<Pick<DeviceType, 'ip' | 'userAgent' | 'lastActive' | 'isActive'>>,
+  ): Promise<Device> {
+    return this.prismaService.device.update({
+      where: { id: deviceId },
+      data,
+    })
+  }
+
+  deleteRefreshToken(where: { token: string }): Promise<RefreshToken> {
+    return this.prismaService.refreshToken.delete({
+      where,
+    })
+  }
 }

@@ -1,4 +1,4 @@
-import { UnprocessableEntityException } from '@nestjs/common'
+import { UnauthorizedException, UnprocessableEntityException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { TypeOfVerificationCode, UserStatus } from 'src/shared/constants/auth.constant'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
@@ -69,6 +69,9 @@ describe('AuthService', () => {
             createDevice: jest.fn(),
             createRefreshToken: jest.fn(),
             findUniqueUserIncludeRole: jest.fn(),
+            findUniqueRefreshTokenIncludeUserRole: jest.fn(),
+            updateDevice: jest.fn(),
+            deleteRefreshToken: jest.fn(),
           },
         },
         {
@@ -82,6 +85,7 @@ describe('AuthService', () => {
           useValue: {
             signAccessToken: jest.fn().mockResolvedValue('mock_access_token'),
             signRefreshToken: jest.fn().mockResolvedValue('mock_refresh_token'),
+            verifyRefreshToken: jest.fn(),
           },
         },
       ],
@@ -291,6 +295,108 @@ describe('AuthService', () => {
       hashingService.compare.mockResolvedValue(false)
 
       await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
+    })
+  })
+
+  describe('refreshToken', () => {
+    const refreshBody = {
+      refreshToken: 'valid_refresh_token',
+      userAgent: 'Mozilla/5.0',
+      ip: '127.0.0.1',
+    }
+
+    const mockRefreshTokenRecord = {
+      token: 'valid_refresh_token',
+      userId: mockUser.id,
+      deviceId: 10,
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      user: {
+        ...mockUser,
+        role: {
+          id: 2,
+          name: 'CLIENT',
+          description: 'Client role',
+          isActive: true,
+          createdById: null,
+          updatedById: null,
+          deletedById: null,
+          deletedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    }
+
+    it('should rotate refresh token, update device, and return new token pair', async () => {
+      tokenService.verifyRefreshToken.mockResolvedValue({
+        userId: mockUser.id,
+        uuid: 'uuid-1',
+        iat: 1000,
+        exp: 2000,
+      })
+      authRepo.findUniqueRefreshTokenIncludeUserRole.mockResolvedValue(mockRefreshTokenRecord)
+      authRepo.updateDevice.mockResolvedValue({
+        id: 10,
+        userId: mockUser.id,
+        userAgent: refreshBody.userAgent,
+        ip: refreshBody.ip,
+        lastActive: new Date(),
+        createdAt: new Date(),
+        isActive: true,
+      })
+      authRepo.deleteRefreshToken.mockResolvedValue({
+        token: refreshBody.refreshToken,
+        userId: mockUser.id,
+        deviceId: 10,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+      authRepo.createRefreshToken.mockResolvedValue({
+        token: 'mock_refresh_token',
+        userId: mockUser.id,
+        deviceId: 10,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+
+      const result = await service.refreshToken(refreshBody)
+
+      expect(result).toEqual({
+        accessToken: 'mock_access_token',
+        refreshToken: 'mock_refresh_token',
+      })
+      expect(authRepo.updateDevice.mock.calls[0][0]).toBe(10)
+      expect(authRepo.updateDevice.mock.calls[0][1]).toMatchObject({
+        userAgent: refreshBody.userAgent,
+        ip: refreshBody.ip,
+      })
+      expect(authRepo.deleteRefreshToken.mock.calls[0][0]).toEqual({ token: refreshBody.refreshToken })
+      expect(tokenService.signAccessToken.mock.calls[0][0]).toEqual({
+        userId: mockUser.id,
+        deviceId: 10,
+        roleId: mockUser.roleId,
+        roleName: 'CLIENT',
+      })
+      expect(authRepo.createRefreshToken.mock.calls.length).toBe(1)
+    })
+
+    it('should throw UnauthorizedException when refresh token JWT is invalid', async () => {
+      tokenService.verifyRefreshToken.mockRejectedValue(new Error('invalid token'))
+
+      await expect(service.refreshToken(refreshBody)).rejects.toThrow(UnauthorizedException)
+    })
+
+    it('should throw UnauthorizedException when refresh token is revoked or missing in DB', async () => {
+      tokenService.verifyRefreshToken.mockResolvedValue({
+        userId: mockUser.id,
+        uuid: 'uuid-1',
+        iat: 1000,
+        exp: 2000,
+      })
+      authRepo.findUniqueRefreshTokenIncludeUserRole.mockResolvedValue(null)
+
+      await expect(service.refreshToken(refreshBody)).rejects.toThrow(UnauthorizedException)
     })
   })
 })

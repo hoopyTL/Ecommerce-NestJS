@@ -1,13 +1,22 @@
-import { Injectable, UnprocessableEntityException } from '@nestjs/common'
+import { Injectable, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common'
 import * as ms from 'ms'
 import { envConfig } from 'src/shared/config/env.config'
-import { TypeOfVerificationCode, TypeOfVerificationCodeType } from 'src/shared/constants/auth.constant'
+import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
 import { generateOTP } from 'src/shared/helpers'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { TokenService } from 'src/shared/services/token.service'
-import { LoginBodyType, LoginResType, RegisterBodyType, RegisterResType, SendOTPBodyType } from './auth.model'
+import { AccessTokenPayloadCreate } from 'src/shared/types/jwt.type'
+import {
+  LoginBodyType,
+  LoginResType,
+  RefreshTokenBodyType,
+  RefreshTokenResType,
+  RegisterBodyType,
+  RegisterResType,
+  SendOTPBodyType,
+} from './auth.model'
 import { AuthRepository } from './auth.repo'
 import { RolesService } from './roles.service'
 
@@ -137,25 +146,78 @@ export class AuthService {
       ip: body.ip,
     })
 
-    const [accessToken, refreshToken] = await Promise.all([
-      this.tokenService.signAccessToken({
-        userId: user.id,
-        deviceId: device.id,
-        roleId: user.roleId,
-        roleName: user.role.name,
-      }),
-      this.tokenService.signRefreshToken({ userId: user.id }),
-    ])
-
-    // 4. Lưu Refresh Token vào DB
-    await this.authRepository.createRefreshToken({
+    // 4. Sinh cặp tokens & lưu Refresh Token vào DB
+    return this.generateTokens({
       userId: user.id,
       deviceId: device.id,
+      roleId: user.roleId,
+      roleName: user.role.name,
+    })
+  }
+
+  private async generateTokens(payload: AccessTokenPayloadCreate): Promise<LoginResType> {
+    const [accessToken, refreshToken] = await Promise.all([
+      this.tokenService.signAccessToken(payload),
+      this.tokenService.signRefreshToken({ userId: payload.userId }),
+    ])
+
+    await this.authRepository.createRefreshToken({
+      userId: payload.userId,
+      deviceId: payload.deviceId,
       token: refreshToken,
       expiresAt: new Date(Date.now() + ms(envConfig.REFRESH_TOKEN_EXPIRES_IN as ms.StringValue)),
     })
 
-    // 5. Trả về response
     return { accessToken, refreshToken }
+  }
+
+  async refreshToken({
+    refreshToken,
+    userAgent,
+    ip,
+  }: RefreshTokenBodyType & { userAgent: string; ip: string }): Promise<RefreshTokenResType> {
+    // 1. Verify chữ ký & thời hạn của refreshToken
+    let userId: number
+    try {
+      const decoded = await this.tokenService.verifyRefreshToken(refreshToken)
+      userId = decoded.userId
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token')
+    }
+
+    // 2. Kiểm tra refreshToken còn tồn tại trong DB kèm thông tin user + role
+    const refreshTokenInDb = await this.authRepository.findUniqueRefreshTokenIncludeUserRole({
+      token: refreshToken,
+    })
+    if (!refreshTokenInDb) {
+      throw new UnauthorizedException('Refresh token has been revoked')
+    }
+
+    const {
+      deviceId,
+      user: { roleId, role, status, deletedAt },
+    } = refreshTokenInDb
+
+    if (deletedAt || status !== UserStatus.ACTIVE) {
+      throw new UnauthorizedException('User account is not active')
+    }
+
+    // 3. Cập nhật thông tin Device và xóa refreshToken cũ (Rotation)
+    await Promise.all([
+      this.authRepository.updateDevice(deviceId, {
+        userAgent,
+        ip,
+        lastActive: new Date(),
+      }),
+      this.authRepository.deleteRefreshToken({ token: refreshToken }),
+    ])
+
+    // 4. Sinh cặp tokens mới & lưu Refresh Token mới vào DB
+    return this.generateTokens({
+      userId,
+      deviceId,
+      roleId,
+      roleName: role.name,
+    })
   }
 }

@@ -95,3 +95,19 @@ Content-Type: {{contentType}}
   "email": "admin@ecommerce.local",
   "password": "WrongPassword"
 }
+
+### 10. Refresh token (Success - replace with refreshToken from login response)
+POST {{baseUrl}}/auth/refresh-token
+Content-Type: {{contentType}}
+
+{
+  "refreshToken": "<paste_refresh_token_here>"
+}
+
+### 11. Refresh token with invalid/revoked token (401 Unauthorized)
+POST {{baseUrl}}/auth/refresh-token
+Content-Type: {{contentType}}
+
+{
+  "refreshToken": "invalid_refresh_token"
+}
