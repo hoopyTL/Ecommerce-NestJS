@@ -399,4 +399,55 @@ describe('AuthService', () => {
       await expect(service.refreshToken(refreshBody)).rejects.toThrow(UnauthorizedException)
     })
   })
+
+  describe('logout', () => {
+    it('should delete refresh token, deactivate device, and return success message', async () => {
+      tokenService.verifyRefreshToken.mockResolvedValue({
+        userId: mockUser.id,
+        uuid: 'uuid-1',
+        iat: 1000,
+        exp: 2000,
+      })
+      authRepo.deleteRefreshToken.mockResolvedValue({
+        token: 'valid_refresh_token',
+        userId: mockUser.id,
+        deviceId: 10,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      })
+      authRepo.updateDevice.mockResolvedValue({
+        id: 10,
+        userId: mockUser.id,
+        userAgent: 'Mozilla/5.0',
+        ip: '127.0.0.1',
+        lastActive: new Date(),
+        createdAt: new Date(),
+        isActive: false,
+      })
+
+      const result = await service.logout('valid_refresh_token')
+
+      expect(result).toEqual({ message: 'Logout successfully' })
+      expect(authRepo.deleteRefreshToken.mock.calls[0][0]).toEqual({ token: 'valid_refresh_token' })
+      expect(authRepo.updateDevice.mock.calls[0]).toEqual([10, { isActive: false }])
+    })
+
+    it('should throw UnauthorizedException when refresh token JWT is invalid', async () => {
+      tokenService.verifyRefreshToken.mockRejectedValue(new Error('invalid token'))
+
+      await expect(service.logout('invalid_token')).rejects.toThrow(UnauthorizedException)
+    })
+
+    it('should throw UnauthorizedException when refresh token is already revoked', async () => {
+      tokenService.verifyRefreshToken.mockResolvedValue({
+        userId: mockUser.id,
+        uuid: 'uuid-1',
+        iat: 1000,
+        exp: 2000,
+      })
+      authRepo.deleteRefreshToken.mockRejectedValue(new Error('Record not found'))
+
+      await expect(service.logout('revoked_token')).rejects.toThrow(UnauthorizedException)
+    })
+  })
 })

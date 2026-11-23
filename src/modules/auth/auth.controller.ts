@@ -3,9 +3,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import { UserAgent } from 'src/common/decorators/user-agent.decorator'
+import { MessageResDTO } from 'src/shared/dtos/res.dto'
 import {
   LoginBodyDTO,
   LoginResDTO,
+  LogoutBodyDTO,
   RefreshTokenBodyDTO,
   RefreshTokenResDTO,
   RegisterBodyDTO,
@@ -55,5 +57,14 @@ export class AuthController {
       userAgent,
       ip,
     })
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Logout and revoke refresh token' })
+  @ZodSerializerDto(MessageResDTO)
+  @ResponseMessage('Logout successfully')
+  logout(@Body() body: LogoutBodyDTO) {
+    return this.authService.logout(body.refreshToken)
   }
 }

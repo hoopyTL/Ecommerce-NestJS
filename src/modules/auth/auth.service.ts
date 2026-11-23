@@ -1,8 +1,10 @@
 import { Injectable, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common'
+import { RefreshToken } from '@prisma/client'
 import * as ms from 'ms'
 import { envConfig } from 'src/shared/config/env.config'
 import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
 import { generateOTP } from 'src/shared/helpers'
+import { MessageResType } from 'src/shared/models/res.model'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
@@ -219,5 +221,32 @@ export class AuthService {
       roleId,
       roleName: role.name,
     })
+  }
+
+  async logout(refreshToken: string): Promise<MessageResType> {
+    // 1. Verify chữ ký & thời hạn của refreshToken
+    try {
+      await this.tokenService.verifyRefreshToken(refreshToken)
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token')
+    }
+
+    // 2. Xóa refreshToken khỏi DB (lấy deviceId từ bản ghi vừa xóa)
+    let deletedRefreshToken: RefreshToken
+    try {
+      deletedRefreshToken = await this.authRepository.deleteRefreshToken({
+        token: refreshToken,
+      })
+    } catch {
+      throw new UnauthorizedException('Refresh token has been revoked')
+    }
+
+    // 3. Cập nhật Device là không còn hoạt động
+    await this.authRepository.updateDevice(deletedRefreshToken.deviceId, {
+      isActive: false,
+    })
+
+    // 4. Trả về thông báo
+    return { message: 'Logout successfully' }
   }
 }
