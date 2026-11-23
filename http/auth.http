@@ -46,7 +46,7 @@ POST {{baseUrl}}/auth/otp
 Content-Type: {{contentType}}
 
 {
-  "email": "delivered@resend.dev",
+  "email": "nguyenvanhop248@gmail.com",
   "type": "REGISTER"
 }
 
@@ -75,4 +75,57 @@ Content-Type: {{contentType}}
 {
   "email": "admin@ecommerce.local",
   "type": "FORGOT_PASSWORD"
+}
+
+
+### 8. Login (Success - Admin seeded account)
+POST {{baseUrl}}/auth/login
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@ecommerce.local",
+  "password": "Admin@123456"
+}
+
+### 9. Login with wrong password (422 Unprocessable Entity)
+POST {{baseUrl}}/auth/login
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@ecommerce.local",
+  "password": "WrongPassword"
+}
+
+### 10. Refresh token (Success - replace with refreshToken from login response)
+POST {{baseUrl}}/auth/refresh-token
+Content-Type: {{contentType}}
+
+{
+  "refreshToken": "<paste_refresh_token_here>"
+}
+
+### 11. Refresh token with invalid/revoked token (401 Unauthorized)
+POST {{baseUrl}}/auth/refresh-token
+Content-Type: {{contentType}}
+
+{
+  "refreshToken": "invalid_refresh_token"
+}
+
+### 12. Logout (Success - replace with accessToken and refreshToken from login/refresh response)
+POST {{baseUrl}}/auth/logout
+Content-Type: {{contentType}}
+Authorization: Bearer <paste_access_token_here>
+
+{
+  "refreshToken": "<paste_refresh_token_here>"
+}
+
+### 13. Logout with invalid/revoked token (401 Unauthorized)
+POST {{baseUrl}}/auth/logout
+Content-Type: {{contentType}}
+Authorization: Bearer <paste_access_token_here>
+
+{
+  "refreshToken": "invalid_refresh_token"
 }

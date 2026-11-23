@@ -64,8 +64,53 @@ export const SendOTPBodySchema = VerificationCodeSchema.pick({
   type: true,
 }).strict()
 
+export const LoginBodySchema = UserSchema.pick({
+  email: true,
+  password: true,
+}).strict()
+
+export const LoginResSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+})
+
+export const RefreshTokenSchema = z.object({
+  token: z.string(),
+  userId: z.number(),
+  deviceId: z.number(),
+  expiresAt: z.date(),
+  createdAt: z.date(),
+})
+
+export const RefreshTokenBodySchema = z
+  .object({
+    refreshToken: z.string().min(1),
+  })
+  .strict()
+
+export const RefreshTokenResSchema = LoginResSchema
+
+export const LogoutBodySchema = RefreshTokenBodySchema
+
+export const DeviceSchema = z.object({
+  id: z.number(),
+  userId: z.number(),
+  userAgent: z.string(),
+  ip: z.string(),
+  lastActive: z.date(),
+  createdAt: z.date(),
+  isActive: z.boolean(),
+})
+
 export type UserType = z.infer<typeof UserSchema>
 export type RegisterBodyType = z.infer<typeof RegisterBodySchema>
 export type RegisterResType = z.infer<typeof RegisterResSchema>
 export type VerificationCodeType = z.infer<typeof VerificationCodeSchema>
 export type SendOTPBodyType = z.infer<typeof SendOTPBodySchema>
+export type LoginBodyType = z.infer<typeof LoginBodySchema>
+export type LoginResType = z.infer<typeof LoginResSchema>
+export type RefreshTokenType = z.infer<typeof RefreshTokenSchema>
+export type RefreshTokenBodyType = z.infer<typeof RefreshTokenBodySchema>
+export type RefreshTokenResType = z.infer<typeof RefreshTokenResSchema>
+export type LogoutBodyType = z.infer<typeof LogoutBodySchema>
+export type DeviceType = z.infer<typeof DeviceSchema>
