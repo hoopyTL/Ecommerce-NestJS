@@ -106,6 +106,24 @@ export const GetAuthorizationUrlResSchema = z.object({
   url: z.string().url(),
 })
 
+export const ForgotPasswordBodySchema = z
+  .object({
+    email: z.string().email(),
+    code: z.string().length(6),
+    newPassword: z.string().min(6).max(100),
+    confirmNewPassword: z.string().min(6).max(100),
+  })
+  .strict()
+  .superRefine(({ newPassword, confirmNewPassword }, ctx) => {
+    if (newPassword !== confirmNewPassword) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Error.PasswordDoNotMatch',
+        path: ['confirmNewPassword'],
+      })
+    }
+  })
+
 export type UserType = z.infer<typeof UserSchema>
 export type RegisterBodyType = z.infer<typeof RegisterBodySchema>
 export type RegisterResType = z.infer<typeof RegisterResSchema>
@@ -123,3 +141,4 @@ export type GoogleAuthStateType = {
   userAgent: string
   ip: string
 }
+export type ForgotPasswordBodyType = z.infer<typeof ForgotPasswordBodySchema>

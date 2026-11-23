@@ -8,6 +8,7 @@ import { UserAgent } from 'src/common/decorators/user-agent.decorator'
 import { envConfig } from 'src/shared/config/env.config'
 import { MessageResDTO } from 'src/shared/dtos/res.dto'
 import {
+  ForgotPasswordBodyDTO,
   GetAuthorizationUrlResDTO,
   LoginBodyDTO,
   LoginResDTO,
@@ -116,5 +117,15 @@ export class AuthController {
       const message = err instanceof Error ? err.message : 'Google authentication failed'
       return res.redirect(`${envConfig.GOOGLE_CLIENT_REDIRECT_URI}?errorMessage=${encodeURIComponent(message)}`)
     }
+  }
+
+  @Post('forgot-password')
+  @IsPublic()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reset password using OTP' })
+  @ZodSerializerDto(MessageResDTO)
+  @ResponseMessage('Password reset successfully')
+  forgotPassword(@Body() body: ForgotPasswordBodyDTO) {
+    return this.authService.forgotPassword(body)
   }
 }

@@ -21,6 +21,7 @@ import {
   UserNotActiveException,
 } from './auth.error'
 import {
+  ForgotPasswordBodyType,
   LoginBodyType,
   LoginResType,
   RefreshTokenBodyType,
@@ -261,5 +262,35 @@ export class AuthService {
 
     // 4. Trả về thông báo
     return { message: 'Logout successfully' }
+  }
+
+  async forgotPassword(body: ForgotPasswordBodyType): Promise<MessageResType> {
+    // 1. Kiểm tra email có tồn tại trong hệ thống không
+    const user = await this.sharedUserRepository.findUnique({ email: body.email })
+    if (!user) {
+      throw EmailNotFoundException
+    }
+
+    // 2. Xác thực mã OTP với mục đích FORGOT_PASSWORD
+    await this.validateVerificationCode({
+      email: body.email,
+      code: body.code,
+      type: TypeOfVerificationCode.FORGOT_PASSWORD,
+    })
+
+    // 3. Hash mật khẩu mới rồi cập nhật User và xóa OTP đã sử dụng song song
+    const hashedPassword = await this.hashingService.hash(body.newPassword)
+    await Promise.all([
+      this.authRepository.updateUser({ id: user.id }, { password: hashedPassword }),
+      this.authRepository.deleteVerificationCode({
+        email_type: {
+          email: body.email,
+          type: TypeOfVerificationCode.FORGOT_PASSWORD,
+        },
+      }),
+    ])
+
+    // 4. Trả về thông báo
+    return { message: 'Password reset successfully' }
   }
 }
