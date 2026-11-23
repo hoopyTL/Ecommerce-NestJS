@@ -226,7 +226,7 @@ describe('GoogleService', () => {
       })
 
       await expect(service.googleCallback({ code: 'auth_code', state: validState })).rejects.toThrow(
-        'User account is not active',
+        'Error.UserNotActive',
       )
     })
 
@@ -235,7 +235,7 @@ describe('GoogleService', () => {
       mockUserinfoGet.mockResolvedValue({ data: { name: 'No Email' } })
 
       await expect(service.googleCallback({ code: 'auth_code', state: validState })).rejects.toThrow(
-        'Cannot get email from Google account',
+        'Error.GoogleEmailNotFound',
       )
     })
   })

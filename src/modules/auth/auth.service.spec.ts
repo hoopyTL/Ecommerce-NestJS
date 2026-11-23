@@ -1,5 +1,6 @@
 import { UnauthorizedException, UnprocessableEntityException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { Prisma } from '@prisma/client'
 import { TypeOfVerificationCode, UserStatus } from 'src/shared/constants/auth.constant'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
@@ -445,7 +446,12 @@ describe('AuthService', () => {
         iat: 1000,
         exp: 2000,
       })
-      authRepo.deleteRefreshToken.mockRejectedValue(new Error('Record not found'))
+      authRepo.deleteRefreshToken.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Record not found', {
+          code: 'P2025',
+          clientVersion: '6.0.0',
+        }),
+      )
 
       await expect(service.logout('revoked_token')).rejects.toThrow(UnauthorizedException)
     })
