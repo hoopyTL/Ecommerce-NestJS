@@ -34,7 +34,7 @@ export const RegisterBodySchema = UserSchema.pick({
     if (password !== confirmPassword) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Password and confirmPassword do not match',
+        message: 'Error.PasswordDoNotMatch',
         path: ['confirmPassword'],
       })
     }
