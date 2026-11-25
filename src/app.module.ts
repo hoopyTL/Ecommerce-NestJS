@@ -9,9 +9,10 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { SharedModule } from './shared/shared.module'
 import { AuthModule } from './modules/auth/auth.module'
 import { LanguageModule } from './modules/languages/language.module'
+import { PermissionModule } from './modules/permissions/permission.module'
 
 @Module({
-  imports: [SharedModule, AuthModule, LanguageModule],
+  imports: [SharedModule, AuthModule, LanguageModule, PermissionModule],
   controllers: [AppController],
   providers: [
     AppService,
