@@ -1,0 +1,137 @@
+@baseUrl = http://localhost:3000/api/v1
+@contentType = application/json
+@accessToken = <paste_access_token_here>
+@permissionPath = /api/v1/manual-test/permissions
+@permissionId = {{createPermission.response.body.$.data.id}}
+@replacementPermissionId = {{recreatePermission.response.body.$.data.id}}
+
+# Paste an access token from http/auth.http, then run the requests in order.
+# Request 3 supplies permissionId automatically through its response data.id.
+# Use a different permissionPath if an active permission already uses this pair.
+
+### 1. List permissions with defaults (200 OK - page=1, limit=10)
+GET {{baseUrl}}/permissions
+Authorization: Bearer {{accessToken}}
+
+### 2. List permissions with pagination (200 OK)
+GET {{baseUrl}}/permissions?page=2&limit=5
+Authorization: Bearer {{accessToken}}
+
+### 3. Create a permission (201 Created - save id for subsequent requests)
+# @name createPermission
+POST {{baseUrl}}/permissions
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Manual test permission",
+  "path": "{{permissionPath}}",
+  "method": "GET",
+  "module": "MANUAL_TEST",
+  "description": "Temporary permission for manual CRUD testing"
+}
+
+### 4. Get permission detail (200 OK)
+GET {{baseUrl}}/permissions/{{permissionId}}
+Authorization: Bearer {{accessToken}}
+
+### 5. Create a duplicate active route (422 - Error.PermissionAlreadyExists)
+POST {{baseUrl}}/permissions
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Duplicate manual test permission",
+  "path": "{{permissionPath}}",
+  "method": "GET"
+}
+
+### 6. Update a permission (200 OK - updatedById comes from the access token)
+PUT {{baseUrl}}/permissions/{{permissionId}}
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Updated manual test permission",
+  "path": "{{permissionPath}}",
+  "method": "GET",
+  "module": "MANUAL_TEST",
+  "description": "Updated during manual testing"
+}
+
+### 7. Soft delete a permission (200 OK - sets deletedAt and deletedById)
+DELETE {{baseUrl}}/permissions/{{permissionId}}
+Authorization: Bearer {{accessToken}}
+
+### 8. Get the deleted permission (404 - Error.NotFoundRecord)
+GET {{baseUrl}}/permissions/{{permissionId}}
+Authorization: Bearer {{accessToken}}
+
+### 9. Update the deleted permission (404 - Error.NotFoundRecord)
+PUT {{baseUrl}}/permissions/{{permissionId}}
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Cannot update a deleted permission",
+  "path": "{{permissionPath}}",
+  "method": "GET"
+}
+
+### 10. Delete the same permission again (404 - Error.NotFoundRecord)
+DELETE {{baseUrl}}/permissions/{{permissionId}}
+Authorization: Bearer {{accessToken}}
+
+### 11. List active permissions (200 OK - the deleted permission is excluded)
+GET {{baseUrl}}/permissions?page=1&limit=100
+Authorization: Bearer {{accessToken}}
+
+### 12. Reuse the route after soft delete (201 Created - a new id)
+# @name recreatePermission
+POST {{baseUrl}}/permissions
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Recreated manual test permission",
+  "path": "{{permissionPath}}",
+  "method": "GET"
+}
+
+### 13. Clean up the replacement permission (200 OK - Soft Delete)
+DELETE {{baseUrl}}/permissions/{{replacementPermissionId}}
+Authorization: Bearer {{accessToken}}
+
+### 14. Reject an invalid page size (400 Bad Request - maximum limit is 100)
+GET {{baseUrl}}/permissions?page=1&limit=101
+Authorization: Bearer {{accessToken}}
+
+### 15. Reject an invalid permission id (400 Bad Request - positive integer required)
+GET {{baseUrl}}/permissions/0
+Authorization: Bearer {{accessToken}}
+
+### 16. Reject an invalid HTTP method (400 Bad Request)
+POST {{baseUrl}}/permissions
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Invalid method",
+  "path": "{{permissionPath}}",
+  "method": "TRACE"
+}
+
+### 17. Reject client-supplied audit fields (400 Bad Request - strict body)
+POST {{baseUrl}}/permissions
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Invalid audit field",
+  "path": "{{permissionPath}}",
+  "method": "GET",
+  "createdById": 1
+}
+
+### 18. Request without a Bearer token (401 Unauthorized)
+GET {{baseUrl}}/permissions
