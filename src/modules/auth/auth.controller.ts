@@ -5,6 +5,7 @@ import { ZodSerializerDto } from 'nestjs-zod'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { IsPublic } from 'src/common/decorators/is-public.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
+import { SkipPermission } from 'src/common/decorators/skip-permission.decorator'
 import { UserAgent } from 'src/common/decorators/user-agent.decorator'
 import { envConfig } from 'src/shared/config/env.config'
 import { MessageResDTO } from 'src/shared/dtos/res.dto'
@@ -76,6 +77,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @SkipPermission()
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout and revoke refresh token' })
@@ -133,6 +135,7 @@ export class AuthController {
   }
 
   @Post('2fa/setup')
+  @SkipPermission()
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Enable 2FA TOTP and get secret URI' })
@@ -143,6 +146,7 @@ export class AuthController {
   }
 
   @Post('2fa/disable')
+  @SkipPermission()
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Disable 2FA TOTP' })

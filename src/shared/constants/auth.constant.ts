@@ -17,3 +17,4 @@ export type UserStatusType = (typeof UserStatus)[keyof typeof UserStatus]
 
 export const REQUEST_USER_KEY = 'user'
 export const IS_PUBLIC_KEY = 'isPublic'
+export const SKIP_PERMISSION_KEY = 'skipPermission'

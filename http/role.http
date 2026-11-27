@@ -1,6 +1,7 @@
 @baseUrl = http://localhost:3000/api/v1
 @contentType = application/json
-@accessToken = <paste_access_token_here>
+@accessToken = <paste_admin_access_token_after_permissions_sync>
+@restrictedToken = <paste_restricted_role_access_token_without_role_permissions>
 @roleName = MANUAL_TEST_STAFF
 @permissionPath = /api/v1/manual-test/role-permission
 @roleId = {{createRole.response.body.$.data.id}}
@@ -8,10 +9,14 @@
 @replacementRoleId = {{recreateRole.response.body.$.data.id}}
 @adminRoleId = <paste_ADMIN_role_id_from_list>
 
+# Prerequisites:
+# 1. Run `npm run permissions:sync` so ADMIN has all ROLES and PERMISSIONS permissions.
+# 2. `@accessToken`: ADMIN token (or a role granted the matching ROLES/PERMISSIONS permissions).
+# 3. `@restrictedToken`: token of a user (e.g. CLIENT) without ROLES permissions to verify 403 Error.Forbidden.
 # Paste an access token from http/auth.http and run requests 1-20 in order.
 # Role and permission IDs are read automatically from the creation responses.
 # Use different roleName/permissionPath values if active test records already exist.
-# Requests 21-22 are optional: copy the ADMIN role id from the role list first.
+# Requests 21-24 are optional: copy the ADMIN role id from the role list first.
 
 ### 1. List roles with default pagination (200 OK - page=1, limit=10)
 GET {{baseUrl}}/roles
@@ -164,3 +169,11 @@ Authorization: Bearer {{accessToken}}
 ### 22. Reject deleting ADMIN (403 - Error.ProhibitedActionOnBaseRole)
 DELETE {{baseUrl}}/roles/{{adminRoleId}}
 Authorization: Bearer {{accessToken}}
+
+### 23. Forbidden request with restricted role token on list endpoint (403 - Error.Forbidden)
+GET {{baseUrl}}/roles
+Authorization: Bearer {{restrictedToken}}
+
+### 24. Forbidden request with restricted role token on existing role detail (403 - Error.Forbidden, not 404)
+GET {{baseUrl}}/roles/{{adminRoleId}}
+Authorization: Bearer {{restrictedToken}}

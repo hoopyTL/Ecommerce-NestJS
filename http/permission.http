@@ -1,10 +1,15 @@
 @baseUrl = http://localhost:3000/api/v1
 @contentType = application/json
-@accessToken = <paste_access_token_here>
+@accessToken = <paste_admin_access_token_after_permissions_sync>
+@restrictedToken = <paste_restricted_role_access_token_without_permission_permissions>
 @permissionPath = /api/v1/manual-test/permissions
 @permissionId = {{createPermission.response.body.$.data.id}}
 @replacementPermissionId = {{recreatePermission.response.body.$.data.id}}
 
+# Prerequisites:
+# 1. Run `npm run permissions:sync` so ADMIN has all PERMISSIONS permissions.
+# 2. `@accessToken`: ADMIN token (or a role granted the matching PERMISSIONS permissions).
+# 3. `@restrictedToken`: token of a user (e.g. CLIENT) without PERMISSIONS permissions to verify 403 Error.Forbidden.
 # Paste an access token from http/auth.http, then run the requests in order.
 # Request 3 supplies permissionId automatically through its response data.id.
 # Use a different permissionPath if an active permission already uses this pair.
@@ -135,3 +140,11 @@ Authorization: Bearer {{accessToken}}
 
 ### 18. Request without a Bearer token (401 Unauthorized)
 GET {{baseUrl}}/permissions
+
+### 19. Forbidden request with restricted role token on list endpoint (403 - Error.Forbidden)
+GET {{baseUrl}}/permissions
+Authorization: Bearer {{restrictedToken}}
+
+### 20. Forbidden request with restricted role token on existing permission detail (403 - Error.Forbidden, not 404)
+GET {{baseUrl}}/permissions/{{permissionId}}
+Authorization: Bearer {{restrictedToken}}
