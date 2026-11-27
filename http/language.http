@@ -1,6 +1,12 @@
 @baseUrl = http://localhost:3000/api/v1
 @contentType = application/json
-@accessToken = <paste_access_token_here>
+@accessToken = <paste_admin_access_token_after_permissions_sync>
+@restrictedToken = <paste_restricted_role_access_token_without_language_permissions>
+
+# Prerequisites:
+# 1. Run `npm run permissions:sync` so ADMIN has all LANGUAGES permissions.
+# 2. `@accessToken`: ADMIN token (or a role granted the matching LANGUAGES permissions).
+# 3. `@restrictedToken`: token of a user (e.g. CLIENT) without LANGUAGES permissions to verify 403 Error.Forbidden.
 
 ### 1. Get all languages (requires Access Token)
 GET {{baseUrl}}/languages
@@ -49,3 +55,11 @@ Authorization: Bearer {{accessToken}}
 
 ### 8. Unauthorized request without Bearer token (401 Unauthorized)
 GET {{baseUrl}}/languages
+
+### 9. Forbidden request with restricted role token on list endpoint (403 - Error.Forbidden)
+GET {{baseUrl}}/languages
+Authorization: Bearer {{restrictedToken}}
+
+### 10. Forbidden request with restricted role token on existing language detail (403 - Error.Forbidden, not 404)
+GET {{baseUrl}}/languages/vi
+Authorization: Bearer {{restrictedToken}}
