@@ -1,0 +1,81 @@
+@baseUrl = http://localhost:3000/api/v1
+@contentType = application/json
+@accessToken = <paste_any_active_user_access_token>
+
+# Notes:
+# - All /profile endpoints use @SkipPermission(): any authenticated ACTIVE user (CLIENT, SELLER, ADMIN) can access them.
+# - Sensitive fields (password, totpSecret) are stripped by ZodSerializerInterceptor.
+
+### 1. Get current user profile (with lightweight role and permissions)
+GET {{baseUrl}}/profile
+Authorization: Bearer {{accessToken}}
+
+### 2. Update current user profile (Success)
+PUT {{baseUrl}}/profile
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Nguyen Van A",
+  "phoneNumber": "0901234567",
+  "avatar": "https://example.com/avatar.png"
+}
+
+### 3. Update profile with invalid phoneNumber (400 Bad Request)
+PUT {{baseUrl}}/profile
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Nguyen Van A",
+  "phoneNumber": "12345",
+  "avatar": null
+}
+
+### 4. Update profile with forbidden extra field (400 Bad Request - strict schema)
+PUT {{baseUrl}}/profile
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "name": "Nguyen Van A",
+  "phoneNumber": "0901234567",
+  "avatar": null,
+  "roleId": 1
+}
+
+### 5. Change password (Success)
+PUT {{baseUrl}}/profile/change-password
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "password": "OldPassword123",
+  "newPassword": "NewPassword456",
+  "confirmNewPassword": "NewPassword456"
+}
+
+### 6. Change password with mismatched confirmNewPassword (400 - Error.PasswordDoNotMatch)
+PUT {{baseUrl}}/profile/change-password
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "password": "OldPassword123",
+  "newPassword": "NewPassword456",
+  "confirmNewPassword": "DifferentPassword789"
+}
+
+### 7. Change password with wrong current password (422 - Error.InvalidPassword)
+PUT {{baseUrl}}/profile/change-password
+Content-Type: {{contentType}}
+Authorization: Bearer {{accessToken}}
+
+{
+  "password": "WrongPassword123",
+  "newPassword": "NewPassword456",
+  "confirmNewPassword": "NewPassword456"
+}
+
+### 8. Unauthorized request without Bearer token (401 Unauthorized)
+GET {{baseUrl}}/profile

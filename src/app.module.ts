@@ -10,10 +10,11 @@ import { SharedModule } from './shared/shared.module'
 import { AuthModule } from './modules/auth/auth.module'
 import { LanguageModule } from './modules/languages/language.module'
 import { PermissionModule } from './modules/permissions/permission.module'
+import { ProfileModule } from './modules/profile/profile.module'
 import { RoleModule } from './modules/roles/role.module'
 
 @Module({
-  imports: [SharedModule, AuthModule, LanguageModule, PermissionModule, RoleModule],
+  imports: [SharedModule, AuthModule, LanguageModule, PermissionModule, RoleModule, ProfileModule],
   controllers: [AppController],
   providers: [
     AppService,
