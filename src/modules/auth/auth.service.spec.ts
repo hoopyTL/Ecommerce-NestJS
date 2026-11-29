@@ -2,6 +2,7 @@ import { UnauthorizedException, UnprocessableEntityException } from '@nestjs/com
 import { Test, TestingModule } from '@nestjs/testing'
 import { Prisma } from '@prisma/client'
 import { TypeOfVerificationCode, UserStatus } from 'src/shared/constants/auth.constant'
+import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
@@ -9,15 +10,14 @@ import { TokenService } from 'src/shared/services/token.service'
 import { TwoFactorService } from 'src/shared/services/two-factor.service'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
-import { RolesService } from './roles.service'
 
 describe('AuthService', () => {
   let service: AuthService
   let sharedUserRepo: jest.Mocked<SharedUserRepository>
+  let sharedRoleRepo: jest.Mocked<SharedRoleRepository>
   let authRepo: jest.Mocked<AuthRepository>
   let emailService: jest.Mocked<EmailService>
   let hashingService: jest.Mocked<HashingService>
-  let rolesService: jest.Mocked<RolesService>
   let tokenService: jest.Mocked<TokenService>
   let twoFactorService: jest.Mocked<TwoFactorService>
 
@@ -79,7 +79,7 @@ describe('AuthService', () => {
           },
         },
         {
-          provide: RolesService,
+          provide: SharedRoleRepository,
           useValue: {
             getClientRoleId: jest.fn().mockResolvedValue(2),
           },
@@ -104,10 +104,10 @@ describe('AuthService', () => {
 
     service = module.get<AuthService>(AuthService)
     sharedUserRepo = module.get(SharedUserRepository)
+    sharedRoleRepo = module.get(SharedRoleRepository)
     authRepo = module.get(AuthRepository)
     emailService = module.get(EmailService)
     hashingService = module.get(HashingService)
-    rolesService = module.get(RolesService)
     tokenService = module.get(TokenService)
     twoFactorService = module.get(TwoFactorService)
   })
@@ -145,7 +145,7 @@ describe('AuthService', () => {
       const result = await service.register(registerBody)
 
       expect(result).toEqual(mockUser)
-      expect(rolesService.getClientRoleId.mock.calls.length).toBe(1)
+      expect(sharedRoleRepo.getClientRoleId.mock.calls.length).toBe(1)
       expect(hashingService.hash.mock.calls.length).toBe(1)
       expect(authRepo.createUser.mock.calls.length).toBe(1)
       expect(authRepo.deleteVerificationCode.mock.calls.length).toBe(1)

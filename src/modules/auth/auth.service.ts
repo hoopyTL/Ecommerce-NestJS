@@ -5,6 +5,7 @@ import { envConfig } from 'src/shared/config/env.config'
 import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
 import { generateOTP, isNotFoundPrismaError } from 'src/shared/helpers'
 import { MessageResType } from 'src/shared/models/res.model'
+import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
@@ -38,7 +39,6 @@ import {
   TwoFactorSetupResType,
 } from './auth.model'
 import { AuthRepository } from './auth.repo'
-import { RolesService } from './roles.service'
 
 @Injectable()
 export class AuthService {
@@ -46,8 +46,8 @@ export class AuthService {
     private readonly hashingService: HashingService,
     private readonly emailService: EmailService,
     private readonly sharedUserRepository: SharedUserRepository,
+    private readonly sharedRoleRepository: SharedRoleRepository,
     private readonly authRepository: AuthRepository,
-    private readonly rolesService: RolesService,
     private readonly tokenService: TokenService,
     private readonly twoFactorService: TwoFactorService,
   ) {}
@@ -68,7 +68,7 @@ export class AuthService {
 
     // 3. Lấy roleId của client và hash password song song
     const [clientRoleId, hashedPassword] = await Promise.all([
-      this.rolesService.getClientRoleId(),
+      this.sharedRoleRepository.getClientRoleId(),
       this.hashingService.hash(body.password),
     ])
 

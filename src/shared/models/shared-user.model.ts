@@ -45,6 +45,8 @@ export const GetUserProfileResSchema = UserSchema.omit({
 export const UpdateProfileResSchema = UserSchema.omit({
   password: true,
   totpSecret: true,
+}).extend({
+  phoneNumber: z.string(),
 })
 
 export type UserType = z.infer<typeof UserSchema>

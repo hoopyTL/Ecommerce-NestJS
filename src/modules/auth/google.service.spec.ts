@@ -1,11 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { google } from 'googleapis'
 import { UserStatus } from 'src/shared/constants/auth.constant'
+import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
 import { GoogleService } from './google.service'
-import { RolesService } from './roles.service'
 
 const mockGenerateAuthUrl = jest.fn<string, [{ state: string }]>()
 const mockGetToken = jest.fn()
@@ -33,7 +33,7 @@ describe('GoogleService', () => {
   let service: GoogleService
   let authRepo: jest.Mocked<AuthRepository>
   let authService: jest.Mocked<AuthService>
-  let rolesService: jest.Mocked<RolesService>
+  let sharedRoleRepo: jest.Mocked<SharedRoleRepository>
   let hashingService: jest.Mocked<HashingService>
 
   const mockRole = {
@@ -92,7 +92,7 @@ describe('GoogleService', () => {
           },
         },
         {
-          provide: RolesService,
+          provide: SharedRoleRepository,
           useValue: {
             getClientRoleId: jest.fn().mockResolvedValue(2),
           },
@@ -109,7 +109,7 @@ describe('GoogleService', () => {
     service = module.get<GoogleService>(GoogleService)
     authRepo = module.get(AuthRepository)
     authService = module.get(AuthService)
-    rolesService = module.get(RolesService)
+    sharedRoleRepo = module.get(SharedRoleRepository)
     hashingService = module.get(HashingService)
   })
 
@@ -156,7 +156,7 @@ describe('GoogleService', () => {
       const result = await service.googleCallback({ code: 'auth_code', state: validState })
 
       expect(google.oauth2).toHaveBeenCalled()
-      expect(rolesService.getClientRoleId.mock.calls.length).toBe(1)
+      expect(sharedRoleRepo.getClientRoleId.mock.calls.length).toBe(1)
       expect(hashingService.hash.mock.calls.length).toBe(1)
       expect(authRepo.createUserIncludeRole.mock.calls[0][0]).toMatchObject({
         email: 'googleuser@gmail.com',
