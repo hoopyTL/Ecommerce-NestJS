@@ -12,9 +12,10 @@ import { LanguageModule } from './modules/languages/language.module'
 import { PermissionModule } from './modules/permissions/permission.module'
 import { ProfileModule } from './modules/profile/profile.module'
 import { RoleModule } from './modules/roles/role.module'
+import { UserModule } from './modules/user/user.module'
 
 @Module({
-  imports: [SharedModule, AuthModule, LanguageModule, PermissionModule, RoleModule, ProfileModule],
+  imports: [SharedModule, AuthModule, LanguageModule, PermissionModule, RoleModule, ProfileModule, UserModule],
   controllers: [AppController],
   providers: [
     AppService,
