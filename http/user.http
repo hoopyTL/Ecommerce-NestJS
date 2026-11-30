@@ -1,0 +1,103 @@
+@baseUrl = http://localhost:3000/api/v1
+@contentType = application/json
+@adminToken = <paste_admin_access_token_after_permissions_sync>
+@managerToken = <paste_manager_access_token_with_users_permissions>
+@restrictedToken = <paste_client_access_token_without_users_permissions>
+@userId = 2
+@adminUserId = 1
+
+# Prerequisites:
+# 1. Run `npm run permissions:sync` so ADMIN has all 5 USERS permissions.
+# 2. `@managerToken`: token of a non-ADMIN role granted USERS permissions (can manage non-ADMIN users, cannot create/update/delete ADMIN or promote to ADMIN).
+# 3. `@restrictedToken`: token without USERS permissions (verifies 403 Error.Forbidden).
+
+### 1. Get paginated list of users (ADMIN or MANAGER)
+GET {{baseUrl}}/users?page=1&limit=10
+Authorization: Bearer {{adminToken}}
+
+### 2. Get user detail by id with role & permissions
+GET {{baseUrl}}/users/{{userId}}
+Authorization: Bearer {{adminToken}}
+
+### 3. Create a new CLIENT user (Success)
+POST {{baseUrl}}/users
+Content-Type: {{contentType}}
+Authorization: Bearer {{adminToken}}
+
+{
+  "email": "newclient@example.com",
+  "name": "New Client",
+  "phoneNumber": "0901234567",
+  "avatar": "google.com",
+  "password": "Password123",
+  "roleId": 2,
+  "status": "ACTIVE"
+}
+
+### 4. Create ADMIN user using MANAGER token (403 Error.Forbidden)
+POST {{baseUrl}}/users
+Content-Type: {{contentType}}
+Authorization: Bearer {{managerToken}}
+
+{
+  "email": "unauthorized-admin@example.com",
+  "name": "Unauthorized Admin",
+  "phoneNumber": "0901234568",
+  "avatar": null,
+  "password": "Password123",
+  "roleId": 1,
+  "status": "ACTIVE"
+}
+
+### 5. Update user without changing password (Success)
+PUT {{baseUrl}}/users/{{userId}}
+Content-Type: {{contentType}}
+Authorization: Bearer {{adminToken}}
+
+{
+  "email": "newclient@example.com",
+  "name": "Updated Client Name",
+  "phoneNumber": "0987654321",
+  "avatar": null,
+  "roleId": 2,
+  "status": "ACTIVE"
+}
+
+### 6. Update user status to BLOCKED (revokes RefreshTokens)
+PUT {{baseUrl}}/users/{{userId}}
+Content-Type: {{contentType}}
+Authorization: Bearer {{adminToken}}
+
+{
+  "email": "newclient@example.com",
+  "name": "Blocked Client",
+  "phoneNumber": "0987654321",
+  "avatar": null,
+  "roleId": 2,
+  "status": "BLOCKED"
+}
+
+### 7. Self-update attempt (403 Error.CannotUpdateOrDeleteYourself)
+PUT {{baseUrl}}/users/{{adminUserId}}
+Content-Type: {{contentType}}
+Authorization: Bearer {{adminToken}}
+
+{
+  "email": "admin@example.com",
+  "name": "Self Update",
+  "phoneNumber": "0900000001",
+  "avatar": null,
+  "roleId": 1,
+  "status": "ACTIVE"
+}
+
+### 8. Soft delete user (Success - revokes RefreshTokens)
+DELETE {{baseUrl}}/users/{{userId}}
+Authorization: Bearer {{adminToken}}
+
+### 9. Unauthorized request without Bearer token (401 Unauthorized)
+GET {{baseUrl}}/users
+
+### 10. Forbidden request with restricted role token (403 Error.Forbidden)
+GET {{baseUrl}}/users
+Authorization: Bearer {{restrictedToken}}

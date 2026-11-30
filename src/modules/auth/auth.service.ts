@@ -5,6 +5,7 @@ import { envConfig } from 'src/shared/config/env.config'
 import { TypeOfVerificationCode, TypeOfVerificationCodeType, UserStatus } from 'src/shared/constants/auth.constant'
 import { generateOTP, isNotFoundPrismaError } from 'src/shared/helpers'
 import { MessageResType } from 'src/shared/models/res.model'
+import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { EmailService } from 'src/shared/services/email.service'
 import { HashingService } from 'src/shared/services/hashing.service'
@@ -38,7 +39,6 @@ import {
   TwoFactorSetupResType,
 } from './auth.model'
 import { AuthRepository } from './auth.repo'
-import { RolesService } from './roles.service'
 
 @Injectable()
 export class AuthService {
@@ -46,8 +46,8 @@ export class AuthService {
     private readonly hashingService: HashingService,
     private readonly emailService: EmailService,
     private readonly sharedUserRepository: SharedUserRepository,
+    private readonly sharedRoleRepository: SharedRoleRepository,
     private readonly authRepository: AuthRepository,
-    private readonly rolesService: RolesService,
     private readonly tokenService: TokenService,
     private readonly twoFactorService: TwoFactorService,
   ) {}
@@ -68,7 +68,7 @@ export class AuthService {
 
     // 3. Lấy roleId của client và hash password song song
     const [clientRoleId, hashedPassword] = await Promise.all([
-      this.rolesService.getClientRoleId(),
+      this.sharedRoleRepository.getClientRoleId(),
       this.hashingService.hash(body.password),
     ])
 
@@ -160,7 +160,12 @@ export class AuthService {
       throw InvalidPasswordException
     }
 
-    // 3. Nếu user đã bật 2FA thì bắt buộc xác thực TOTP hoặc OTP email (LOGIN)
+    // 3. Chặn tài khoản chưa kích hoạt hoặc đã bị khóa
+    if (user.status !== UserStatus.ACTIVE) {
+      throw UserNotActiveException
+    }
+
+    // 4. Nếu user đã bật 2FA thì bắt buộc xác thực TOTP hoặc OTP email (LOGIN)
     if (user.totpSecret) {
       await this.verifyTwoFactorOrOTP({
         email: user.email,
@@ -171,14 +176,14 @@ export class AuthService {
       })
     }
 
-    // 4. Tạo Device và cặp JWT tokens
+    // 5. Tạo Device
     const device = await this.authRepository.createDevice({
       userId: user.id,
       userAgent: body.userAgent,
       ip: body.ip,
     })
 
-    // 4. Sinh cặp tokens & lưu Refresh Token vào DB
+    // 6. Sinh cặp tokens & lưu Refresh Token vào DB
     return this.generateTokens({
       userId: user.id,
       deviceId: device.id,

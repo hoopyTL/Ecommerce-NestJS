@@ -52,7 +52,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     await prismaService.$disconnect()
   })
 
-  it('collects the 15 protected routes from AppModule controllers with uppercase modules', async () => {
+  it('collects the 20 protected routes from AppModule controllers with uppercase modules', async () => {
     const app = await NestFactory.createApplicationContext(PermissionSyncCliModule, {
       logger: false,
     })
@@ -62,7 +62,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       const metadataScanner = app.get(MetadataScanner)
       const routes = collectProtectedRoutes(discoveryService, metadataScanner, 'api/v1')
 
-      expect(routes).toHaveLength(15)
+      expect(routes).toHaveLength(20)
       expect(routes).toEqual(
         expect.arrayContaining([
           { method: HTTPMethod.GET, path: '/api/v1/languages', module: 'LANGUAGES' },
@@ -80,6 +80,11 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
           { method: HTTPMethod.POST, path: '/api/v1/roles', module: 'ROLES' },
           { method: HTTPMethod.PUT, path: '/api/v1/roles/:roleId', module: 'ROLES' },
           { method: HTTPMethod.DELETE, path: '/api/v1/roles/:roleId', module: 'ROLES' },
+          { method: HTTPMethod.GET, path: '/api/v1/users', module: 'USERS' },
+          { method: HTTPMethod.GET, path: '/api/v1/users/:userId', module: 'USERS' },
+          { method: HTTPMethod.POST, path: '/api/v1/users', module: 'USERS' },
+          { method: HTTPMethod.PUT, path: '/api/v1/users/:userId', module: 'USERS' },
+          { method: HTTPMethod.DELETE, path: '/api/v1/users/:userId', module: 'USERS' },
         ]),
       )
     } finally {

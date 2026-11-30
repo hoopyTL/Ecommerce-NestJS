@@ -4,12 +4,12 @@ import { OAuth2Client } from 'google-auth-library'
 import { google } from 'googleapis'
 import { envConfig } from 'src/shared/config/env.config'
 import { UserStatus } from 'src/shared/constants/auth.constant'
+import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { HashingService } from 'src/shared/services/hashing.service'
 import { GoogleEmailNotFoundException, UserNotActiveException } from './auth.error'
 import { GetAuthorizationUrlResType, GoogleAuthStateType, LoginResType } from './auth.model'
 import { AuthRepository } from './auth.repo'
 import { AuthService } from './auth.service'
-import { RolesService } from './roles.service'
 
 @Injectable()
 export class GoogleService {
@@ -18,7 +18,7 @@ export class GoogleService {
   constructor(
     private readonly authRepository: AuthRepository,
     private readonly authService: AuthService,
-    private readonly rolesService: RolesService,
+    private readonly sharedRoleRepository: SharedRoleRepository,
     private readonly hashingService: HashingService,
   ) {
     this.oauth2Client = new google.auth.OAuth2(
@@ -86,7 +86,7 @@ export class GoogleService {
 
     if (!user) {
       const [clientRoleId, hashedPassword] = await Promise.all([
-        this.rolesService.getClientRoleId(),
+        this.sharedRoleRepository.getClientRoleId(),
         // Sinh mật khẩu ngẫu nhiên đã hash để đáp ứng ràng buộc NOT NULL của DB (không ảnh hưởng luồng Google)
         this.hashingService.hash(randomUUID()),
       ])

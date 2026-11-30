@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common'
 import { JwtModule } from '@nestjs/jwt'
+import { SharedRoleRepository } from './repositories/shared-role.repo'
 import { SharedUserRepository } from './repositories/shared-user.repo'
 import { EmailService } from './services/email.service'
 import { HashingService } from './services/hashing.service'
@@ -13,6 +14,7 @@ const sharedServices = [
   EmailService,
   TokenService,
   TwoFactorService,
+  SharedRoleRepository,
   SharedUserRepository,
 ]
 
