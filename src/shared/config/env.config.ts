@@ -32,6 +32,9 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
   GOOGLE_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/auth/google/callback'),
   GOOGLE_CLIENT_REDIRECT_URI: z.string().url().default('http://localhost:3300/oauth-google-callback'),
+
+  // Media Static Serving
+  PREFIX_STATIC_ENDPOINT: z.string().url().default('http://localhost:3000/api/v1/media/static'),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>

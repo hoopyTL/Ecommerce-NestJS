@@ -1,8 +1,14 @@
 import { Prisma } from '@prisma/client'
-import { randomInt } from 'crypto'
+import { randomInt, randomUUID } from 'crypto'
+import * as path from 'path'
 
 export const generateOTP = (): string => {
   return String(randomInt(100000, 999999))
+}
+
+export const generateRandomFilename = (filename: string): string => {
+  const ext = path.extname(filename).toLowerCase()
+  return `${randomUUID()}${ext}`
 }
 
 export const isUniqueConstraintPrismaError = (error: unknown): error is Prisma.PrismaClientKnownRequestError => {
