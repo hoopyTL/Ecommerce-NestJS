@@ -160,7 +160,12 @@ export class AuthService {
       throw InvalidPasswordException
     }
 
-    // 3. Nếu user đã bật 2FA thì bắt buộc xác thực TOTP hoặc OTP email (LOGIN)
+    // 3. Chặn tài khoản chưa kích hoạt hoặc đã bị khóa
+    if (user.status !== UserStatus.ACTIVE) {
+      throw UserNotActiveException
+    }
+
+    // 4. Nếu user đã bật 2FA thì bắt buộc xác thực TOTP hoặc OTP email (LOGIN)
     if (user.totpSecret) {
       await this.verifyTwoFactorOrOTP({
         email: user.email,
@@ -171,14 +176,14 @@ export class AuthService {
       })
     }
 
-    // 4. Tạo Device và cặp JWT tokens
+    // 5. Tạo Device
     const device = await this.authRepository.createDevice({
       userId: user.id,
       userAgent: body.userAgent,
       ip: body.ip,
     })
 
-    // 4. Sinh cặp tokens & lưu Refresh Token vào DB
+    // 6. Sinh cặp tokens & lưu Refresh Token vào DB
     return this.generateTokens({
       userId: user.id,
       deviceId: device.id,

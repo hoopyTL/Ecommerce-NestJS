@@ -308,6 +308,17 @@ describe('AuthService', () => {
 
       await expect(service.login(loginBody)).rejects.toThrow(UnprocessableEntityException)
     })
+
+    it('should throw UnauthorizedException if user status is not ACTIVE', async () => {
+      authRepo.findUniqueUserIncludeRole.mockResolvedValue({
+        ...mockUserWithRole,
+        status: UserStatus.BLOCKED,
+      })
+      hashingService.compare.mockResolvedValue(true)
+
+      await expect(service.login(loginBody)).rejects.toThrow(UnauthorizedException)
+      expect(authRepo.createDevice.mock.calls.length).toBe(0)
+    })
   })
 
   describe('refreshToken', () => {
