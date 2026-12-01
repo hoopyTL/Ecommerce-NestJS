@@ -1,0 +1,31 @@
+@baseUrl = http://localhost:3000/api/v1
+@accessToken = <paste_any_user_access_token>
+@filename = <paste_uploaded_filename_from_upload_response>
+
+# Notes:
+# - POST /media/images/upload uses @SkipPermission() (any authenticated user can upload up to 5 images, <= 5MB each).
+# - GET /media/static/:filename uses @IsPublic() and serves images with Cross-Origin-Resource-Policy: cross-origin.
+
+### 1. Upload image(s) via multipart/form-data (replace ./sample.png with a local image)
+POST {{baseUrl}}/media/images/upload
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=----MediaBoundary
+
+------MediaBoundary
+Content-Disposition: form-data; name="files"; filename="sample.png"
+Content-Type: image/png
+
+< ./sample.png
+------MediaBoundary--
+
+### 2. Serve uploaded static image (Public - 200 OK)
+GET {{baseUrl}}/media/static/{{filename}}
+
+### 3. Path traversal attempt (404 Error.NotFoundRecord)
+GET {{baseUrl}}/media/static/..%2F.env
+
+### 4. Non-existent file (404 Error.NotFoundRecord)
+GET {{baseUrl}}/media/static/does-not-exist.png
+
+### 5. Upload without Bearer token (401 Unauthorized)
+POST {{baseUrl}}/media/images/upload
