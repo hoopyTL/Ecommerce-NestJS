@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common'
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
+import { AcceptLanguageResolver, I18nModule, QueryResolver } from 'nestjs-i18n'
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod'
+import * as path from 'path'
 import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
@@ -17,6 +19,14 @@ import { MediaModule } from './modules/media/media.module'
 
 @Module({
   imports: [
+    I18nModule.forRoot({
+      fallbackLanguage: 'en',
+      loaderOptions: {
+        path: path.join(__dirname, '/i18n/'),
+        watch: true,
+      },
+      resolvers: [{ use: QueryResolver, options: ['lang'] }, AcceptLanguageResolver],
+    }),
     SharedModule,
     AuthModule,
     LanguageModule,
