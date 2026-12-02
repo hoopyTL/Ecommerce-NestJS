@@ -1,11 +1,13 @@
-import { Controller, Get, Param, Post, Res, UploadedFiles, UseInterceptors } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Res, UploadedFiles, UseInterceptors } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger'
 import type { Response } from 'express'
+import { ZodSerializerDto } from 'nestjs-zod'
 import { IsPublic } from 'src/common/decorators/is-public.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import { SkipPermission } from 'src/common/decorators/skip-permission.decorator'
 import { MAX_UPLOAD_FILES } from 'src/shared/constants/media.constant'
+import { PresignedUploadFileBodyDTO, PresignedUploadFileResDTO } from './media.dto'
 import { MediaService } from './media.service'
 
 @ApiTags('Media')
@@ -37,6 +39,16 @@ export class MediaController {
   @ResponseMessage('Images uploaded successfully')
   uploadFiles(@UploadedFiles() files: Array<Express.Multer.File>) {
     return this.mediaService.uploadFiles(files)
+  }
+
+  @Post('images/upload/presigned-url')
+  @ApiBearerAuth()
+  @SkipPermission()
+  @ApiOperation({ summary: 'Generate S3 presigned PUT URL for direct image upload' })
+  @ZodSerializerDto(PresignedUploadFileResDTO)
+  @ResponseMessage('Presigned URL generated successfully')
+  createPresignedUrl(@Body() body: PresignedUploadFileBodyDTO) {
+    return this.mediaService.getPresignedUrl(body)
   }
 
   @Get('static/:filename')
