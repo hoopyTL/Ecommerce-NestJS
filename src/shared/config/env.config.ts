@@ -35,6 +35,12 @@ const envSchema = z.object({
 
   // Media Static Serving
   PREFIX_STATIC_ENDPOINT: z.string().url().default('http://localhost:3000/api/v1/media/static'),
+
+  // AWS S3 (optional; falls back to local disk when empty)
+  S3_BUCKET_NAME: z.string().optional().default(''),
+  S3_REGION: z.string().optional().default(''),
+  S3_ACCESS_KEY: z.string().optional().default(''),
+  S3_SECRET_KEY: z.string().optional().default(''),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
