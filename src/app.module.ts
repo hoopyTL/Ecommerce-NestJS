@@ -16,6 +16,8 @@ import { ProfileModule } from './modules/profile/profile.module'
 import { RoleModule } from './modules/roles/role.module'
 import { UserModule } from './modules/user/user.module'
 import { MediaModule } from './modules/media/media.module'
+import { BrandModule } from './modules/brand/brand.module'
+import { BrandTranslationModule } from './modules/brand-translation/brand-translation.module'
 
 @Module({
   imports: [
@@ -35,6 +37,8 @@ import { MediaModule } from './modules/media/media.module'
     ProfileModule,
     UserModule,
     MediaModule,
+    BrandModule,
+    BrandTranslationModule,
   ],
   controllers: [AppController],
   providers: [
