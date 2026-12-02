@@ -10,7 +10,11 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap')
   const app = await NestFactory.create(AppModule)
 
-  app.use(helmet())
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  )
   app.enableCors()
   app.setGlobalPrefix(envConfig.API_PREFIX)
 
