@@ -52,7 +52,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     await prismaService.$disconnect()
   })
 
-  it('collects the 20 protected routes from AppModule controllers with uppercase modules', async () => {
+  it('collects the 27 protected routes from AppModule controllers with uppercase modules', async () => {
     const app = await NestFactory.createApplicationContext(PermissionSyncCliModule, {
       logger: false,
     })
@@ -62,9 +62,28 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       const metadataScanner = app.get(MetadataScanner)
       const routes = collectProtectedRoutes(discoveryService, metadataScanner, 'api/v1')
 
-      expect(routes).toHaveLength(20)
+      expect(routes).toHaveLength(27)
       expect(routes).toEqual(
         expect.arrayContaining([
+          { method: HTTPMethod.POST, path: '/api/v1/brands', module: 'BRANDS' },
+          { method: HTTPMethod.PUT, path: '/api/v1/brands/:brandId', module: 'BRANDS' },
+          { method: HTTPMethod.DELETE, path: '/api/v1/brands/:brandId', module: 'BRANDS' },
+          {
+            method: HTTPMethod.GET,
+            path: '/api/v1/brand-translations/:brandTranslationId',
+            module: 'BRAND-TRANSLATIONS',
+          },
+          { method: HTTPMethod.POST, path: '/api/v1/brand-translations', module: 'BRAND-TRANSLATIONS' },
+          {
+            method: HTTPMethod.PUT,
+            path: '/api/v1/brand-translations/:brandTranslationId',
+            module: 'BRAND-TRANSLATIONS',
+          },
+          {
+            method: HTTPMethod.DELETE,
+            path: '/api/v1/brand-translations/:brandTranslationId',
+            module: 'BRAND-TRANSLATIONS',
+          },
           { method: HTTPMethod.GET, path: '/api/v1/languages', module: 'LANGUAGES' },
           { method: HTTPMethod.GET, path: '/api/v1/languages/:languageId', module: 'LANGUAGES' },
           { method: HTTPMethod.POST, path: '/api/v1/languages', module: 'LANGUAGES' },

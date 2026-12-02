@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { envConfig } from 'src/shared/config/env.config'
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -7,7 +8,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   constructor() {
     super({
-      log: ['warn', 'error', 'info'],
+      log: envConfig.NODE_ENV === 'development' ? ['query', 'warn', 'error', 'info'] : ['warn', 'error', 'info'],
     })
   }
 
