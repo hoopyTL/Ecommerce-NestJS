@@ -18,6 +18,8 @@ import { UserModule } from './modules/user/user.module'
 import { MediaModule } from './modules/media/media.module'
 import { BrandModule } from './modules/brand/brand.module'
 import { BrandTranslationModule } from './modules/brand-translation/brand-translation.module'
+import { CategoryModule } from './modules/category/category.module'
+import { CategoryTranslationModule } from './modules/category-translation/category-translation.module'
 
 @Module({
   imports: [
@@ -39,6 +41,8 @@ import { BrandTranslationModule } from './modules/brand-translation/brand-transl
     MediaModule,
     BrandModule,
     BrandTranslationModule,
+    CategoryModule,
+    CategoryTranslationModule,
   ],
   controllers: [AppController],
   providers: [
