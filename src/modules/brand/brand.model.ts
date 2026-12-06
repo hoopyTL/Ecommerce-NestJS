@@ -1,21 +1,12 @@
-import { BrandTranslationSchema } from 'src/shared/models/shared-brand-translation.model'
+import {
+  BrandIncludeTranslationSchema,
+  BrandIncludeTranslationType,
+  BrandSchema,
+  BrandType,
+} from 'src/shared/models/shared-brand.model'
 import { z } from 'zod'
 
-export const BrandSchema = z.object({
-  id: z.number(),
-  name: z.string().min(1).max(500),
-  logo: z.string().min(1).max(1000),
-  createdById: z.number().nullable(),
-  updatedById: z.number().nullable(),
-  deletedById: z.number().nullable(),
-  deletedAt: z.date().nullable(),
-  createdAt: z.date(),
-  updatedAt: z.date(),
-})
-
-export const BrandIncludeTranslationSchema = BrandSchema.extend({
-  brandTranslations: z.array(BrandTranslationSchema),
-})
+export { BrandIncludeTranslationSchema, BrandIncludeTranslationType, BrandSchema, BrandType }
 
 export const GetBrandsResSchema = z.object({
   data: z.array(BrandIncludeTranslationSchema),
@@ -40,8 +31,6 @@ export const CreateBrandBodySchema = BrandSchema.pick({
 
 export const UpdateBrandBodySchema = CreateBrandBodySchema
 
-export type BrandType = z.infer<typeof BrandSchema>
-export type BrandIncludeTranslationType = z.infer<typeof BrandIncludeTranslationSchema>
 export type GetBrandsResType = z.infer<typeof GetBrandsResSchema>
 export type GetBrandParamsType = z.infer<typeof GetBrandParamsSchema>
 export type GetBrandDetailResType = z.infer<typeof GetBrandDetailResSchema>
