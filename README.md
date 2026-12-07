@@ -49,9 +49,11 @@ Ecommerce-API-NestJS/
 ├── docker-compose.yml              # Khởi chạy PostgreSQL 16 cục bộ
 ├── .env.example                    # Mẫu biến môi trường
 ├── prisma/
-│   ├── schema.prisma               # Định nghĩa 22 model và 6 enum
-│   ├── migrations/                 # Lịch sử migration SQL (kèm Partial Unique Indexes)
-│   └── seed.ts                     # Seed 3 role mặc định (ADMIN, CLIENT, SELLER) và tài khoản Admin
+│   ├── schema.prisma               # Định nghĩa 24 model và 6 enum
+│   ├── migrations/                 # Lịch sử migration SQL (kèm 8 Partial Unique Indexes)
+│   ├── seed.ts                     # System Seed (mọi môi trường): 3 role, Admin và 2 ngôn ngữ (en, vi)
+│   ├── seed-dev.ts                 # Dev Catalog Seed CLI (chỉ non-production, hỗ trợ --reset)
+│   └── seeds/                      # Fixture Catalog, Zod/SKU validator và engine seed idempotent
 ├── scripts/
 │   └── sync-permissions.ts         # CLI đồng bộ route bảo vệ vào bảng Permission và gán cho ADMIN
 ├── src/
@@ -118,6 +120,7 @@ cp .env.example .env
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Cấu hình PostgreSQL container trong `docker-compose.yml` | `postgres` / `postgres` / `ecommerce_db` / `5432` |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE_NUMBER` | Thông tin tài khoản quản trị mặc định tạo bởi `prisma:seed` | `Admin` / `admin@ecommerce.local` / `Admin@123456` / `0900000000` |
+| `DEV_SEED_PASSWORD` | Mật khẩu dùng chung cho 4 tài khoản dev tạo bởi `prisma:seed:dev` (tùy chọn) | `Dev@123456` |
 
 #### Biến tích hợp tùy chọn (có cơ chế fallback ở môi trường local)
 
@@ -140,12 +143,27 @@ npm install
 npm run prisma:generate
 npm run prisma:migrate
 
-# 4. Tạo role mặc định (ADMIN, CLIENT, SELLER) và tài khoản Admin
+# 4. System Seed: tạo role mặc định (ADMIN, CLIENT, SELLER), tài khoản Admin và ngôn ngữ (en, vi)
 npm run prisma:seed
 
-# 5. Đồng bộ danh mục quyền RBAC từ các controller vào bảng Permission
+# 5. Đồng bộ 43 quyền RBAC từ các controller vào bảng Permission và gán cho ADMIN
 npm run permissions:sync
+
+# 6. (Tùy chọn - chỉ môi trường local/dev) Seed dữ liệu Catalog mẫu (Users, 9 quyền SELLER, Brands, Categories 2 cấp, Products & SKUs)
+npm run prisma:seed:dev
+
+# Hoặc chạy gọn cả chuỗi migrate -> seed -> permissions:sync -> seed:dev trong 1 lệnh:
+npm run db:setup:dev
 ```
+
+#### Tài khoản Dev mẫu (tạo bởi `npm run prisma:seed:dev`, chặn chạy khi `NODE_ENV=production`)
+
+| Vai trò | Email | Mật khẩu mặc định | Trạng thái | Mục đích kiểm thử |
+|---|---|---|---|---|
+| `SELLER` | `seller1@dev.ecommerce.local` | `Dev@123456` | `ACTIVE` | Shop 1 (`TechNova Official`), sở hữu 7 sản phẩm & 9 quyền quản trị sản phẩm/bản dịch |
+| `SELLER` | `seller2@dev.ecommerce.local` | `Dev@123456` | `ACTIVE` | Shop 2 (`UrbanStyle Studio`), sở hữu 7 sản phẩm để kiểm thử cô lập gian hàng & chống IDOR |
+| `CLIENT` | `client1@dev.ecommerce.local` | `Dev@123456` | `ACTIVE` | Khách hàng thường, dùng kiểm thử luồng Storefront, Profile và `403` trên route quản trị |
+| `CLIENT` | `inactive@dev.ecommerce.local` | `Dev@123456` | `INACTIVE` | Tài khoản chưa kích hoạt, dùng kiểm thử chặn đăng nhập `401 Error.UserNotActive` |
 
 ### 4. Khởi chạy Server
 
@@ -172,14 +190,17 @@ Sau khi khởi chạy thành công:
 |---|---|
 | `npm run start:dev` | Chạy server ở chế độ development (tự động reload) |
 | `npm run build` | Biên dịch mã nguồn TypeScript sang thư mục `dist/` |
-| `npm run format` | Định dạng toàn bộ mã nguồn (`src/`, `test/`, `scripts/`) bằng Prettier |
+| `npm run format` | Định dạng toàn bộ mã nguồn (`src/`, `test/`, `scripts/`, `prisma/`) bằng Prettier |
 | `npm run format:check` | Kiểm tra định dạng Prettier (không ghi đè file) |
-| `npm run lint` | Kiểm tra và tự sửa lỗi ESLint |
+| `npm run lint` | Kiểm tra và tự sửa lỗi ESLint (`src/`, `test/`, `scripts/`, `prisma/`) |
 | `npm test` | Chạy bộ Unit Tests (Jest) |
 | `npm run test:cov` | Chạy Unit Tests kèm báo cáo độ phủ (coverage) |
 | `npm run test:e2e` | Chạy bộ End-to-End Tests (Supertest + PostgreSQL) |
 | `npm run prisma:generate` | Sinh Prisma Client từ [prisma/schema.prisma](prisma/schema.prisma) |
 | `npm run prisma:migrate` | Tạo và áp dụng migration PostgreSQL (`prisma migrate dev`) |
-| `npm run prisma:seed` | Chạy [prisma/seed.ts](prisma/seed.ts) khởi tạo Role và Admin mặc định |
+| `npm run prisma:seed` | Chạy [prisma/seed.ts](prisma/seed.ts) khởi tạo Role, Admin và ngôn ngữ nền (`en`, `vi`) |
+| `npm run prisma:seed:dev` | Chạy [prisma/seed-dev.ts](prisma/seed-dev.ts) seed dữ liệu Catalog mẫu idempotent cho môi trường local/dev |
+| `npm run prisma:seed:dev:reset` | Xóa khoanh vùng dữ liệu dev seed (bảo toàn dữ liệu tạo tay bên ngoài) và seed lại từ đầu |
+| `npm run db:setup:dev` | Chạy liên tiếp `prisma:migrate` -> `prisma:seed` -> `permissions:sync` -> `prisma:seed:dev` |
 | `npm run prisma:studio` | Mở giao diện quản trị dữ liệu Prisma Studio |
 | `npm run permissions:sync` | Đồng bộ quyền RBAC từ controller vào DB (hỗ trợ `-- --dry-run` để xem trước) |
