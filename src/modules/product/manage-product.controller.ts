@@ -1,9 +1,10 @@
-import { Controller, Get, Param, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ManageProductService } from './manage-product.service'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import {
+  CreateProductBodyDTO,
   GetManageProductsQueryDTO,
   GetProductDetailResDTO,
   GetProductParamsDTO,
@@ -22,8 +23,8 @@ export class ManageProductController {
   @ApiOperation({ summary: 'Get all products (manage)' })
   @ZodSerializerDto(GetProductsResDTO)
   @ResponseMessage('Products fetched successfully')
-  list(@Query() query: GetManageProductsQueryDTO, @ActiveUser('userId') userId: number, @I18nLang() language: string) {
-    return this.manageProductService.list({ query, actorUserId: userId, languageId: language })
+  list(@Query() query: GetManageProductsQueryDTO, @ActiveUser('userId') userId: number, @I18nLang() lang: string) {
+    return this.manageProductService.list({ query, actorUserId: userId, languageId: lang })
   }
 
   @Get(':productId')
@@ -32,5 +33,13 @@ export class ManageProductController {
   @ResponseMessage('Product fetched successfully')
   detail(@Param() params: GetProductParamsDTO, @ActiveUser('userId') userId: number, @I18nLang() lang: string) {
     return this.manageProductService.getDetail({ productId: params.productId, actorUserId: userId, languageId: lang })
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create product' })
+  @ZodSerializerDto(GetProductDetailResDTO)
+  @ResponseMessage('Product created successfully')
+  create(@Body() body: CreateProductBodyDTO, @ActiveUser('userId') userId: number, @I18nLang() lang: string) {
+    return this.manageProductService.create({ data: body, createdById: userId, languageId: lang })
   }
 }

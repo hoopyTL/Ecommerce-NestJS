@@ -1,9 +1,16 @@
+import { isForeignKeyConstraintPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
 import { Injectable } from '@nestjs/common'
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
-import { GetManageProductsQueryType, GetProductDetailResType, GetProductsResType } from './product.model'
+import {
+  CreateProductBodyType,
+  GetManageProductsQueryType,
+  GetProductDetailResType,
+  GetProductsResType,
+} from './product.model'
 import { ProductRepo } from './product.repo'
 import { ForbiddenAccessException, NotFoundRecordException } from 'src/shared/error'
+import { SKUValueAlreadyExistsException } from './product.error'
 
 @Injectable()
 export class ManageProductService {
@@ -64,5 +71,36 @@ export class ManageProductService {
     }
     await this.validateOwnership(product.createdById, params.actorUserId)
     return product
+  }
+
+  private async validateBrandAndCategories(brandId: number, categoryIds: number[]): Promise<void> {
+    const [brand, activeCategoriesCount] = await Promise.all([
+      this.productRepo.findActiveBrandById(brandId),
+      this.productRepo.countActiveCategories(categoryIds),
+    ])
+
+    if (!brand || activeCategoriesCount !== categoryIds.length) {
+      throw NotFoundRecordException
+    }
+  }
+
+  async create(params: {
+    data: CreateProductBodyType
+    createdById: number
+    languageId: string
+  }): Promise<GetProductDetailResType> {
+    const { data, createdById, languageId } = params
+    await this.validateBrandAndCategories(data.brandId, data.categories)
+    try {
+      return await this.productRepo.create({ createdById, data, languageId })
+    } catch (error) {
+      if (isUniqueConstraintPrismaError(error)) {
+        throw SKUValueAlreadyExistsException
+      }
+      if (isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundRecordException
+      }
+      throw error
+    }
   }
 }

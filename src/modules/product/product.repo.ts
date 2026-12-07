@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { ALL_LANGUAGE_CODE, OrderBy, OrderByType, SortByType } from 'src/shared/constants/other.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { GetProductDetailResType, GetProductsResType } from './product.model'
+import { CreateProductBodyType, GetProductDetailResType, GetProductsResType } from './product.model'
 import { Prisma } from '@prisma/client'
 
 export interface ProductListParams {
@@ -121,6 +121,41 @@ export class ProductRepo {
     }
   }
 
+  private buildDetailInclude(languageId: string) {
+    const translationWhere = this.buildTranslationWhere(languageId)
+    return {
+      productTranslations: {
+        where: translationWhere,
+      },
+      skus: {
+        where: { deletedAt: null },
+        orderBy: { id: 'asc' },
+      },
+      brand: {
+        include: {
+          brandTranslations: {
+            where: translationWhere,
+          },
+        },
+      },
+      categories: {
+        where: { deletedAt: null },
+        include: {
+          categoryTranslations: {
+            where: translationWhere,
+          },
+        },
+      },
+      createdBy: {
+        select: {
+          id: true,
+          name: true,
+          avatar: true,
+        },
+      },
+    } satisfies Prisma.ProductInclude
+  }
+
   findDetailById(params: {
     id: number
     languageId: string
@@ -129,37 +164,42 @@ export class ProductRepo {
     const { id, languageId, isPublicOnly } = params
     return this.prismaService.product.findFirst({
       where: { id, deletedAt: null, ...(isPublicOnly ? { publishedAt: { not: null, lte: new Date() } } : {}) },
-      include: {
-        productTranslations: {
-          where: this.buildTranslationWhere(languageId),
-        },
+      include: this.buildDetailInclude(languageId),
+    })
+  }
+
+  findActiveBrandById(brandId: number): Promise<{ id: number } | null> {
+    return this.prismaService.brand.findFirst({
+      where: { id: brandId, deletedAt: null },
+      select: { id: true },
+    })
+  }
+
+  countActiveCategories(categoryIds: number[]): Promise<number> {
+    return this.prismaService.category.count({
+      where: { id: { in: categoryIds }, deletedAt: null },
+    })
+  }
+
+  create(params: {
+    createdById: number
+    data: CreateProductBodyType
+    languageId: string
+  }): Promise<GetProductDetailResType> {
+    const { categories, skus, ...productData } = params.data
+    return this.prismaService.product.create({
+      data: {
+        ...productData,
+        createdById: params.createdById,
+        updatedById: params.createdById,
+        categories: { connect: categories.map((id) => ({ id })) },
         skus: {
-          where: { deletedAt: null },
-          orderBy: { id: 'asc' },
-        },
-        brand: {
-          include: {
-            brandTranslations: {
-              where: this.buildTranslationWhere(languageId),
-            },
-          },
-        },
-        categories: {
-          where: { deletedAt: null },
-          include: {
-            categoryTranslations: {
-              where: this.buildTranslationWhere(languageId),
-            },
-          },
-        },
-        createdBy: {
-          select: {
-            id: true,
-            name: true,
-            avatar: true,
+          createMany: {
+            data: skus.map((sku) => ({ ...sku, createdById: params.createdById, updatedById: params.createdById })),
           },
         },
       },
+      include: this.buildDetailInclude(params.languageId),
     })
   }
 }
