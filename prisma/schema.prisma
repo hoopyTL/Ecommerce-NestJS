@@ -246,6 +246,8 @@ model Product {
   updatedAt DateTime  @updatedAt
 
   @@index([deletedAt])
+  @@index([deletedAt, publishedAt])
+  @@index([createdById, deletedAt])
 }
 
 model ProductTranslation {

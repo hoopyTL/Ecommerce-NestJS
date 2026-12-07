@@ -1,139 +1,185 @@
-# E-commerce API NestJS
+# Ecommerce API NestJS
 
-Hệ thống REST API cho sàn thương mại điện tử đa người bán (Multi-vendor E-commerce tương tự Shopee), được xây dựng với **NestJS 11**, **PostgreSQL**, **Prisma ORM**, và **Zod (`nestjs-zod`)**.
-
----
-
-## 🎯 Giới thiệu dự án & Tính năng mục tiêu
-
-### Vai trò người dùng (Actors)
-- **Khách hàng (Customer)**: Xem sản phẩm, thêm vào giỏ hàng, đặt hàng, thanh toán, xem lịch sử mua hàng, đánh giá sản phẩm.
-- **Người bán (Seller)**: Đăng sản phẩm, quản lý sản phẩm & biến thể, xem lịch sử bán hàng, đánh giá khách hàng.
-- **Quản trị viên (Admin)**: Quản lý toàn bộ người dùng, phân quyền, danh mục, sản phẩm và hoạt động của hệ thống.
-
-### Một số chức năng đặc biệt
-- **Authentication & Device Management**: Sử dụng `Access Token` và `Refresh Token`, đồng thời quản lý và theo dõi danh sách thiết bị đang đăng nhập.
-- **Xác thực 2 yếu tố (2FA)**: Hỗ trợ bảo mật tài khoản qua TOTP / OTP.
-- **Phân quyền động (RBAC)**: Phân quyền chi tiết dựa trên `Role` và `Permission`.
-- **Product Variants (SKU)**: Sản phẩm hỗ trợ nhiều biến thể động (Size, Màu sắc, Số lượng tồn kho, Giá bán...).
-- **Thanh toán QR Code Online**: Tích hợp cổng thanh toán / webhook tự động qua **SePay**, **Casso**, hoặc **PayOS** (`https://payos.vn/`).
-- **Thông báo tự động (Cron Job)**: Gửi email định kỳ thông báo cho khách hàng khi có sản phẩm mới.
+Hệ thống REST API cho sàn thương mại điện tử đa người bán (Multi-vendor E-commerce), xây dựng với **NestJS 11**, **TypeScript**, **PostgreSQL 16**, **Prisma ORM 6** và **Zod (`nestjs-zod`)**.
 
 ---
 
-## 🛠️ Tech Stack
+## Tổng quan & Trạng thái tính năng
+
+Hệ thống phục vụ 3 vai trò chính (**Admin**, **Seller**, **Client**) và được triển khai tăng dần theo từng phân hệ nghiệp vụ.
+
+### Đã hoàn thành
+
+- **Authentication & Security (`/api/v1/auth`)**: Đăng ký xác thực OTP qua email, đăng nhập/đăng xuất gắn với thiết bị (`Device`), Refresh Token Rotation, quên mật khẩu, đăng nhập Google OAuth 2.0 và xác thực 2 yếu tố (2FA TOTP).
+- **Dynamic RBAC (`/api/v1/roles`, `/api/v1/permissions`)**: Kiểm tra quyền tự động theo cặp `(path, method)` truy vấn trực tiếp từ PostgreSQL cho mọi route bảo vệ; hỗ trợ CLI `npm run permissions:sync` để đồng bộ danh mục quyền từ controller vào DB và gán cho vai trò `ADMIN`.
+- **Hồ sơ & Quản lý người dùng (`/api/v1/profile`, `/api/v1/users`)**: Tự cập nhật hồ sơ, đổi mật khẩu, quản trị người dùng với bảo vệ phân cấp vai trò và thu hồi phiên đăng nhập tức thời khi đổi mật khẩu hoặc vô hiệu hóa tài khoản.
+- **Đa ngôn ngữ i18n (`/api/v1/languages`)**: Quản lý danh mục ngôn ngữ, phân giải ngôn ngữ theo query `?lang=` hoặc header `Accept-Language` (`nestjs-i18n`), hỗ trợ lấy toàn bộ bản dịch bằng `lang=all`.
+- **Media Upload (`/api/v1/media`)**: Upload nhiều ảnh qua Multer (tối đa 5 file x 5MB), hỗ trợ AWS S3 (buffer upload và Presigned PUT URL) kèm cơ chế tự động fallback về lưu trữ cục bộ (`upload/`) và phục vụ ảnh tĩnh an toàn.
+- **Catalog nền tảng (`/api/v1/brands`, `/api/v1/brand-translations`, `/api/v1/categories`, `/api/v1/category-translations`)**: Quản lý thương hiệu, cây danh mục 2 cấp và bản dịch đa ngôn ngữ với xóa mềm theo chuỗi trong giao dịch (`$transaction`).
+- **Sản phẩm, Biến thể & Bản dịch (`/api/v1/products`, `/api/v1/manage-product/products`, `/api/v1/product-translations`)**: Storefront công khai hỗ trợ tìm kiếm đa ngôn ngữ, lọc theo thương hiệu/danh mục/khoảng giá/gian hàng và sắp xếp (`createdAt`, `price`, `sale`); khu vực quản trị RBAC xác minh quyền sở hữu gian hàng trực tiếp từ DB, đối chiếu tổ hợp `variants` <-> `SKU`, khóa dòng `FOR UPDATE` cùng đồng bộ 3 nhánh bảo toàn `sku.id`, xóa mềm theo chuỗi 3 bước trong `$transaction` và CRUD bản dịch sản phẩm đa ngôn ngữ.
+
+### Dự kiến triển khai tiếp theo
+
+- **Giỏ hàng & Đơn hàng đa gian hàng**: `CartItem`, tách `Order` theo từng `Shop`, đóng băng `ProductSKUSnapshot`.
+- **Thanh toán QR Code Online**: `Payment`, đối soát webhook giao dịch ngân hàng (`PaymentTransaction`).
+- **Đánh giá, Giao tiếp Realtime & Tác vụ định kỳ**: `Review`, `ReviewMedia`, chat/thông báo qua WebSocket (`Message`, `Websocket`) và Cron Job dọn token/OTP hết hạn.
+
+---
+
+## Tech Stack
 
 | Thành phần | Công nghệ sử dụng |
 |---|---|
-| **Framework** | [NestJS v11](https://nestjs.com/) (Node.js + TypeScript) |
+| **Framework** | NestJS v11 (Node.js + TypeScript 5.7) |
 | **Database** | PostgreSQL 16 (Docker Compose) |
-| **ORM** | [Prisma ORM v6](https://www.prisma.io/) |
-| **Validation & Serialization** | [Zod](https://zod.dev/) + [`nestjs-zod`](https://github.com/BenLorantfy/nestjs-zod) |
-| **API Documentation** | Swagger / OpenAPI (`@nestjs/swagger`) |
-| **Code Quality** | ESLint v9 + Prettier + Jest + Supertest |
+| **ORM** | Prisma ORM v6 + `prisma-json-types-generator` |
+| **Validation & Serialization** | Zod + `nestjs-zod` v5 |
+| **Authentication & Security** | `@nestjs/jwt` v11, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), `helmet` |
+| **Email & Storage** | Resend (OTP email), AWS S3 SDK v3 (với fallback đĩa cục bộ) |
+| **Internationalization** | `nestjs-i18n` |
+| **API Documentation** | Swagger / OpenAPI (`@nestjs/swagger` + `cleanupOpenApiDoc`) |
+| **Testing & Quality** | Jest, Supertest, ESLint v9, Prettier |
 
 ---
 
-## 📁 Cấu trúc thư mục (Core Base)
+## Cấu trúc thư mục
 
 ```text
 Ecommerce-API-NestJS/
-├── docker-compose.yml        # Khởi chạy PostgreSQL 16 local
-├── .env.example              # File mẫu cấu hình biến môi trường
+├── docker-compose.yml              # Khởi chạy PostgreSQL 16 cục bộ
+├── .env.example                    # Mẫu biến môi trường
 ├── prisma/
-│   └── schema.prisma         # Khai báo Prisma Schema & Datasource
+│   ├── schema.prisma               # Định nghĩa 22 model và 6 enum
+│   ├── migrations/                 # Lịch sử migration SQL (kèm Partial Unique Indexes)
+│   └── seed.ts                     # Seed 3 role mặc định (ADMIN, CLIENT, SELLER) và tài khoản Admin
+├── scripts/
+│   └── sync-permissions.ts         # CLI đồng bộ route bảo vệ vào bảng Permission và gán cho ADMIN
 ├── src/
-│   ├── main.ts               # Điểm khởi chạy ứng dụng, Helmet, CORS, Swagger
-│   ├── app.module.ts         # Root module, đăng ký Global Pipes / Interceptors / Filters
-│   ├── app.controller.ts     # Health check controller (GET /api/v1/health)
-│   ├── app.service.ts        # Health check service
-│   ├── common/               # Các thành phần dùng chung cho tầng HTTP
-│   │   ├── decorators/
-│   │   │   └── response-message.decorator.ts
-│   │   ├── filters/
-│   │   │   └── http-exception.filter.ts
-│   │   └── interceptors/
-│   │       └── transform.interceptor.ts
-│   └── shared/               # Global module cung cấp các core services (Prisma, Config...)
-│       ├── shared.module.ts
-│       ├── config/
-│       │   └── env.config.ts # Validate biến môi trường bằng Zod khi khởi động
-│       └── services/
-│           └── prisma.service.ts
-└── test/                     # E2E Tests
+│   ├── main.ts                     # Bootstrap ứng dụng, Helmet, CORS, Global Prefix, Swagger
+│   ├── app.module.ts               # Root module, đăng ký I18n, Global Pipe/Interceptors/Filter/Guard
+│   ├── app.controller.ts           # Health check (GET /api/v1/health)
+│   ├── common/                     # Thành phần tầng HTTP (decorators, guards, filters, interceptors)
+│   ├── i18n/                       # Tài nguyên đa ngôn ngữ (en, vi)
+│   ├── shared/                     # Global SharedModule (config, constants, DTO/model/repo/service dùng chung)
+│   └── modules/                    # Các feature module độc lập
+│       ├── auth/
+│       ├── brand/
+│       ├── brand-translation/
+│       ├── category/
+│       ├── category-translation/
+│       ├── languages/
+│       ├── media/
+│       ├── permissions/
+│       ├── product/
+│       ├── product-translation/
+│       ├── profile/
+│       ├── roles/
+│       └── user/
+└── test/                           # Bộ kiểm thử End-to-End (Supertest)
 ```
 
 ---
 
-## 🚀 Hướng dẫn cài đặt & Chạy dự án (Quick Start)
+## Hướng dẫn cài đặt & Chạy dự án (Quick Start)
 
 ### 1. Yêu cầu môi trường
+
 - **Node.js**: `>= 20.x` (khuyến nghị `v22` hoặc `v24 LTS`)
 - **npm**: `>= 10.x`
-- **Docker** & **Docker Compose** (để chạy PostgreSQL)
+- **Docker** và **Docker Compose**
 
 ### 2. Thiết lập biến môi trường
-Sao chép file `.env.example` thành `.env`:
+
+Sao chép file mẫu [.env.example](.env.example) thành `.env` và điền các giá trị cần thiết:
 
 ```bash
 cp .env.example .env
 ```
 
-Bảng cấu hình biến môi trường trong `.env`:
+#### Biến lõi & Bảo mật
+
+| Biến | Bắt buộc | Mô tả | Mặc định |
+|---|---|---|---|
+| `NODE_ENV` | Không | Môi trường chạy (`development`, `production`, `test`) | `development` |
+| `PORT` | Không | Cổng HTTP Server | `3000` |
+| `APP_NAME` | Không | Tên hiển thị trên Swagger, email và healthcheck | `Ecommerce API NestJS` |
+| `API_PREFIX` | Không | Tiền tố chung cho toàn bộ API routes | `api/v1` |
+| `DATABASE_URL` | **Có** | Chuỗi kết nối Prisma tới PostgreSQL | — |
+| `ACCESS_TOKEN_SECRET` | **Có** | Khóa ký Access Token (tối thiểu 16 ký tự) | — |
+| `ACCESS_TOKEN_EXPIRES_IN` | Không | Thời hạn Access Token | `15m` |
+| `REFRESH_TOKEN_SECRET` | **Có** | Khóa ký Refresh Token (tối thiểu 16 ký tự) | — |
+| `REFRESH_TOKEN_EXPIRES_IN` | Không | Thời hạn Refresh Token | `7d` |
+| `OTP_EXPIRES_IN` | Không | Thời hạn mã OTP | `5m` |
+| `PREFIX_STATIC_ENDPOINT` | Không | URL gốc phục vụ ảnh lưu cục bộ | `http://localhost:3000/api/v1/media/static` |
+
+#### Biến khởi tạo Seed & PostgreSQL Docker
 
 | Biến | Mô tả | Mặc định |
 |---|---|---|
-| `NODE_ENV` | Môi trường chạy (`development`, `production`, `test`) | `development` |
-| `PORT` | Cổng chạy HTTP Server | `3000` |
-| `APP_NAME` | Tên hiển thị trên Swagger & Healthcheck | `"Ecommerce API NestJS"` |
-| `API_PREFIX` | Tiền tố chung cho các API routes | `api/v1` |
-| `POSTGRES_USER` | User của PostgreSQL container | `postgres` |
-| `POSTGRES_PASSWORD` | Password của PostgreSQL container | `postgres` |
-| `POSTGRES_DB` | Tên database trong PostgreSQL | `ecommerce_db` |
-| `POSTGRES_PORT` | Cổng ánh xạ PostgreSQL ra máy host | `5432` |
-| `DATABASE_URL` | Chuỗi kết nối Prisma tới PostgreSQL | `postgresql://postgres:postgres@localhost:5432/ecommerce_db?schema=public` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Cấu hình PostgreSQL container trong `docker-compose.yml` | `postgres` / `postgres` / `ecommerce_db` / `5432` |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE_NUMBER` | Thông tin tài khoản quản trị mặc định tạo bởi `prisma:seed` | `Admin` / `admin@ecommerce.local` / `Admin@123456` / `0900000000` |
 
-### 3. Khởi chạy PostgreSQL với Docker Compose
+#### Biến tích hợp tùy chọn (có cơ chế fallback ở môi trường local)
+
+| Biến | Hành vi khi để trống |
+|---|---|
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Tự động ghi mã OTP ra console log để phục vụ phát triển cục bộ thay vì gọi Resend API. |
+| `S3_BUCKET_NAME`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Endpoint upload ảnh tự động lưu xuống thư mục cục bộ `upload/`; endpoint presigned URL trả về `503 Error.S3NotConfigured`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_CLIENT_REDIRECT_URI` | Dùng cho luồng đăng nhập Google OAuth 2.0 và điều hướng về ứng dụng Frontend. |
+
+### 3. Khởi chạy Database, Migration, Seed và Đồng bộ quyền
 
 ```bash
+# 1. Khởi chạy PostgreSQL 16
 docker compose up -d
-```
 
-### 4. Cài đặt dependencies & Generate Prisma Client
-
-```bash
+# 2. Cài đặt dependencies
 npm install
+
+# 3. Sinh Prisma Client và chạy migrations
 npm run prisma:generate
+npm run prisma:migrate
+
+# 4. Tạo role mặc định (ADMIN, CLIENT, SELLER) và tài khoản Admin
+npm run prisma:seed
+
+# 5. Đồng bộ danh mục quyền RBAC từ các controller vào bảng Permission
+npm run permissions:sync
 ```
 
-### 5. Khởi chạy Server
+### 4. Khởi chạy Server
 
 ```bash
-# Chạy ở chế độ development (watch mode)
+# Chế độ development (watch mode)
 npm run start:dev
 
-# Hoặc build và chạy ở chế độ production
+# Hoặc biên dịch và chạy chế độ production
 npm run build
 npm run start:prod
 ```
 
-Sau khi server chạy thành công:
-- **Health Check Endpoint**: `http://localhost:3000/api/v1/health`
-- **Swagger UI Documentation**: `http://localhost:3000/docs`
+Sau khi khởi chạy thành công:
+
+- **Health Check**: `http://localhost:3000/api/v1/health`
+- **Swagger UI**: `http://localhost:3000/docs`
+- **OpenAPI JSON**: `http://localhost:3000/docs-json`
 
 ---
 
-## 📜 Các câu lệnh hữu ích (Scripts)
+## Các câu lệnh (Scripts)
 
 | Câu lệnh | Mô tả |
 |---|---|
-| `npm run start:dev` | Chạy server ở chế độ development (tự động reload khi sửa code) |
+| `npm run start:dev` | Chạy server ở chế độ development (tự động reload) |
 | `npm run build` | Biên dịch mã nguồn TypeScript sang thư mục `dist/` |
-| `npm run lint` | Kiểm tra và tự động sửa lỗi ESLint |
-| `npm run format` | Format toàn bộ code trong `src/` và `test/` bằng Prettier |
-| `npm run format:check` | Kiểm tra định dạng code với Prettier |
-| `npm test` | Chạy Unit Tests với Jest |
-| `npm run test:e2e` | Chạy End-to-End (E2E) Tests |
-| `npm run prisma:generate` | Sinh Prisma Client từ `prisma/schema.prisma` |
-| `npm run prisma:migrate` | Tạo và chạy migration cho PostgreSQL (`prisma migrate dev`) |
-| `npm run prisma:studio` | Mở giao diện quản trị dữ liệu trực quan Prisma Studio |
+| `npm run format` | Định dạng toàn bộ mã nguồn (`src/`, `test/`, `scripts/`) bằng Prettier |
+| `npm run format:check` | Kiểm tra định dạng Prettier (không ghi đè file) |
+| `npm run lint` | Kiểm tra và tự sửa lỗi ESLint |
+| `npm test` | Chạy bộ Unit Tests (Jest) |
+| `npm run test:cov` | Chạy Unit Tests kèm báo cáo độ phủ (coverage) |
+| `npm run test:e2e` | Chạy bộ End-to-End Tests (Supertest + PostgreSQL) |
+| `npm run prisma:generate` | Sinh Prisma Client từ [prisma/schema.prisma](prisma/schema.prisma) |
+| `npm run prisma:migrate` | Tạo và áp dụng migration PostgreSQL (`prisma migrate dev`) |
+| `npm run prisma:seed` | Chạy [prisma/seed.ts](prisma/seed.ts) khởi tạo Role và Admin mặc định |
+| `npm run prisma:studio` | Mở giao diện quản trị dữ liệu Prisma Studio |
+| `npm run permissions:sync` | Đồng bộ quyền RBAC từ controller vào DB (hỗ trợ `-- --dry-run` để xem trước) |

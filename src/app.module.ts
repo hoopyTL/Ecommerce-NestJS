@@ -20,6 +20,8 @@ import { BrandModule } from './modules/brand/brand.module'
 import { BrandTranslationModule } from './modules/brand-translation/brand-translation.module'
 import { CategoryModule } from './modules/category/category.module'
 import { CategoryTranslationModule } from './modules/category-translation/category-translation.module'
+import { ProductModule } from './modules/product/product.module'
+import { ProductTranslationModule } from './modules/product-translation/product-translation.module'
 
 @Module({
   imports: [
@@ -43,6 +45,8 @@ import { CategoryTranslationModule } from './modules/category-translation/catego
     BrandTranslationModule,
     CategoryModule,
     CategoryTranslationModule,
+    ProductModule,
+    ProductTranslationModule,
   ],
   controllers: [AppController],
   providers: [
