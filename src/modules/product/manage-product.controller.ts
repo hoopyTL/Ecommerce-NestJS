@@ -1,0 +1,36 @@
+import { Controller, Get, Param, Query } from '@nestjs/common'
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { ManageProductService } from './manage-product.service'
+import { ZodSerializerDto } from 'nestjs-zod'
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
+import {
+  GetManageProductsQueryDTO,
+  GetProductDetailResDTO,
+  GetProductParamsDTO,
+  GetProductsResDTO,
+} from './product.dto'
+import { ActiveUser } from 'src/common/decorators/active-user.decorator'
+import { I18nLang } from 'nestjs-i18n'
+
+@ApiTags('Manage Products')
+@ApiBearerAuth()
+@Controller('manage-product/products')
+export class ManageProductController {
+  constructor(private readonly manageProductService: ManageProductService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Get all products (manage)' })
+  @ZodSerializerDto(GetProductsResDTO)
+  @ResponseMessage('Products fetched successfully')
+  list(@Query() query: GetManageProductsQueryDTO, @ActiveUser('userId') userId: number, @I18nLang() language: string) {
+    return this.manageProductService.list({ query, actorUserId: userId, languageId: language })
+  }
+
+  @Get(':productId')
+  @ApiOperation({ summary: 'Get product detail' })
+  @ZodSerializerDto(GetProductDetailResDTO)
+  @ResponseMessage('Product fetched successfully')
+  detail(@Param() params: GetProductParamsDTO, @ActiveUser('userId') userId: number, @I18nLang() lang: string) {
+    return this.manageProductService.getDetail({ productId: params.productId, actorUserId: userId, languageId: lang })
+  }
+}
