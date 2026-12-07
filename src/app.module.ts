@@ -21,6 +21,7 @@ import { BrandTranslationModule } from './modules/brand-translation/brand-transl
 import { CategoryModule } from './modules/category/category.module'
 import { CategoryTranslationModule } from './modules/category-translation/category-translation.module'
 import { ProductModule } from './modules/product/product.module'
+import { ProductTranslationModule } from './modules/product-translation/product-translation.module'
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ProductModule } from './modules/product/product.module'
     CategoryModule,
     CategoryTranslationModule,
     ProductModule,
+    ProductTranslationModule,
   ],
   controllers: [AppController],
   providers: [
