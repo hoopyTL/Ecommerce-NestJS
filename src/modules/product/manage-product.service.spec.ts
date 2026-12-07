@@ -7,8 +7,18 @@ import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import { ManageProductService } from './manage-product.service'
 import { SKUValueAlreadyExistsException } from './product.error'
-import { CreateProductBodyType, GetManageProductsQueryType } from './product.model'
+import { CreateProductBodyType, GetManageProductsQueryType, UpdateProductBodyType } from './product.model'
 import { ProductRepo } from './product.repo'
+
+const extractRawSqlText = (arg: unknown): string => {
+  if (Array.isArray(arg)) {
+    return arg.join(' ')
+  }
+  if (arg && typeof arg === 'object' && 'strings' in arg && Array.isArray(arg.strings)) {
+    return arg.strings.join(' ')
+  }
+  return String(arg)
+}
 
 describe('ManageProductService', () => {
   let service: ManageProductService
@@ -18,6 +28,8 @@ describe('ManageProductService', () => {
     findActiveBrandById: jest.Mock
     countActiveCategories: jest.Mock
     create: jest.Mock
+    findActiveOwnerById: jest.Mock
+    update: jest.Mock
   }
   let sharedUserRepository: {
     findUnique: jest.Mock
@@ -75,6 +87,8 @@ describe('ManageProductService', () => {
       findActiveBrandById: jest.fn(),
       countActiveCategories: jest.fn(),
       create: jest.fn(),
+      findActiveOwnerById: jest.fn(),
+      update: jest.fn(),
     }
     sharedUserRepository = {
       findUnique: jest.fn(),
@@ -370,6 +384,139 @@ describe('ManageProductService', () => {
     })
   })
 
+  describe('update', () => {
+    const updatePayload: UpdateProductBodyType = {
+      ...createPayload,
+      name: 'Classic Polo v2',
+      publishedAt: undefined,
+    }
+
+    it('updates product when owner updates their own product with 0 live DB admin queries', async () => {
+      const updatedDetail = { id: 101, name: updatePayload.name, createdById: SELLER_A_ID }
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.findActiveBrandById.mockResolvedValue({ id: updatePayload.brandId })
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+      productRepo.update.mockResolvedValue(updatedDetail)
+
+      const result = await service.update({
+        id: 101,
+        data: updatePayload,
+        updatedById: SELLER_A_ID,
+        languageId: 'vi',
+      })
+
+      expect(result).toEqual(updatedDetail)
+      expect(sharedUserRepository.findUnique).not.toHaveBeenCalled()
+      expect(sharedRoleRepository.getAdminRoleId).not.toHaveBeenCalled()
+      expect(productRepo.update).toHaveBeenCalledWith({
+        id: 101,
+        updatedById: SELLER_A_ID,
+        data: updatePayload,
+        languageId: 'vi',
+      })
+    })
+
+    it('allows live Admin to update another shop product', async () => {
+      const updatedDetail = { id: 101, name: updatePayload.name, createdById: SELLER_A_ID }
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      sharedUserRepository.findUnique.mockResolvedValue({ id: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID })
+      productRepo.findActiveBrandById.mockResolvedValue({ id: updatePayload.brandId })
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+      productRepo.update.mockResolvedValue(updatedDetail)
+
+      const result = await service.update({
+        id: 101,
+        data: updatePayload,
+        updatedById: ADMIN_USER_ID,
+        languageId: 'en',
+      })
+
+      expect(result).toEqual(updatedDetail)
+      expect(sharedUserRepository.findUnique).toHaveBeenCalledWith({ id: ADMIN_USER_ID })
+      expect(productRepo.update).toHaveBeenCalledWith({
+        id: 101,
+        updatedById: ADMIN_USER_ID,
+        data: updatePayload,
+        languageId: 'en',
+      })
+    })
+
+    it('throws 404 NotFoundRecordException when product is missing or soft-deleted before ownership check', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue(null)
+
+      await expect(
+        service.update({ id: 999, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(NotFoundRecordException)
+
+      expect(sharedUserRepository.findUnique).not.toHaveBeenCalled()
+      expect(productRepo.findActiveBrandById).not.toHaveBeenCalled()
+      expect(productRepo.update).not.toHaveBeenCalled()
+    })
+
+    it('throws 403 ForbiddenAccessException when Seller tries to update another shop product', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      sharedUserRepository.findUnique.mockResolvedValue({ id: SELLER_B_ID, roleId: SELLER_ROLE_ID })
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_B_ID, languageId: 'vi' }),
+      ).rejects.toBe(ForbiddenAccessException)
+
+      expect(productRepo.findActiveBrandById).not.toHaveBeenCalled()
+      expect(productRepo.update).not.toHaveBeenCalled()
+    })
+
+    it('throws 404 NotFoundRecordException when brand or category is missing or soft-deleted', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.findActiveBrandById.mockResolvedValue(null)
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(NotFoundRecordException)
+
+      expect(productRepo.update).not.toHaveBeenCalled()
+    })
+
+    it('throws 404 NotFoundRecordException when ProductRepo.update returns null after concurrent delete', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.findActiveBrandById.mockResolvedValue({ id: updatePayload.brandId })
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+      productRepo.update.mockResolvedValue(null)
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(NotFoundRecordException)
+    })
+
+    it('maps Prisma P2002 to 422 SKUValueAlreadyExistsException', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.findActiveBrandById.mockResolvedValue({ id: updatePayload.brandId })
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+      productRepo.update.mockRejectedValue(createPrismaKnownError('P2002'))
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(SKUValueAlreadyExistsException)
+    })
+
+    it('maps Prisma P2025 and P2003 to 404 NotFoundRecordException', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.findActiveBrandById.mockResolvedValue({ id: updatePayload.brandId })
+      productRepo.countActiveCategories.mockResolvedValue(updatePayload.categories.length)
+      productRepo.update
+        .mockRejectedValueOnce(createPrismaKnownError('P2025'))
+        .mockRejectedValueOnce(createPrismaKnownError('P2003'))
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(NotFoundRecordException)
+
+      await expect(
+        service.update({ id: 101, data: updatePayload, updatedById: SELLER_A_ID, languageId: 'vi' }),
+      ).rejects.toBe(NotFoundRecordException)
+    })
+  })
+
   describe('ProductRepo (create & active FK lookups)', () => {
     it('findActiveBrandById filters deletedAt: null and selects only id', async () => {
       const findFirst = jest.fn().mockResolvedValue({ id: 5 })
@@ -491,6 +638,266 @@ describe('ManageProductService', () => {
           },
         },
       })
+    })
+  })
+
+  describe('ProductRepo (update, FOR UPDATE & 3-way SKU sync)', () => {
+    it('findActiveOwnerById filters deletedAt: null and selects only id and createdById', async () => {
+      const findFirst = jest.fn().mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      const findUnique = jest.fn().mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      const prismaMock = {
+        product: { findFirst, findUnique },
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+      const result = await repo.findActiveOwnerById(101)
+
+      expect(result).toEqual({ id: 101, createdById: SELLER_A_ID })
+      const activeCall = (findFirst.mock.calls[0] ?? findUnique.mock.calls[0]) as [Record<string, unknown>] | undefined
+      expect(activeCall?.[0]).toEqual({
+        where: { id: 101, deletedAt: null },
+        select: { id: true, createdById: true },
+      })
+    })
+
+    it('update locks active Product row with FOR UPDATE and returns null when 0 rows locked', async () => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        sKU: {
+          findMany: jest.fn(),
+          updateMany: jest.fn(),
+          update: jest.fn(),
+          createMany: jest.fn(),
+        },
+        product: {
+          update: jest.fn(),
+        },
+      }
+      const prismaMock = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+      const result = await repo.update({
+        id: 101,
+        updatedById: SELLER_A_ID,
+        data: createPayload,
+        languageId: 'vi',
+      })
+
+      expect(result).toBeNull()
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1)
+      const sqlText = extractRawSqlText((tx.$queryRaw.mock.calls[0] as unknown[])[0]).toUpperCase()
+      expect(sqlText).toContain('FOR UPDATE')
+      expect(sqlText).toContain('DELETEDAT')
+      expect(tx.sKU.findMany).not.toHaveBeenCalled()
+      expect(tx.product.update).not.toHaveBeenCalled()
+    })
+
+    it('update executes 3-way SKU sync in order (delete -> update id ASC -> create with lockedProduct.createdById) and updates product categories', async () => {
+      const callOrder: string[] = []
+      const updatedDetail = { id: 101, name: 'Updated Polo' }
+
+      const tx = {
+        $queryRaw: jest.fn().mockImplementation(() => {
+          callOrder.push('lock')
+          return Promise.resolve([{ id: 101, createdById: SELLER_A_ID }])
+        }),
+        sKU: {
+          findMany: jest.fn().mockImplementation(() => {
+            callOrder.push('loadSKUs')
+            return Promise.resolve([
+              { id: 10, value: 'S', price: 100000, stock: 5, image: 's.jpg' },
+              { id: 20, value: 'M', price: 150000, stock: 10, image: 'm.jpg' },
+              { id: 30, value: 'L', price: 160000, stock: 8, image: 'l.jpg' },
+            ])
+          }),
+          updateMany: jest.fn().mockImplementation(() => {
+            callOrder.push('deleteSKUs')
+            return Promise.resolve({ count: 1 })
+          }),
+          update: jest.fn().mockImplementation((args: { where: { id: number } }) => {
+            callOrder.push(`updateSKU:${args.where.id}`)
+            return Promise.resolve({ id: args.where.id })
+          }),
+          createMany: jest.fn().mockImplementation(() => {
+            callOrder.push('createSKUs')
+            return Promise.resolve({ count: 1 })
+          }),
+        },
+        product: {
+          update: jest.fn().mockImplementation(() => {
+            callOrder.push('updateProduct')
+            return Promise.resolve(updatedDetail)
+          }),
+        },
+      }
+      const prismaMock = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+      const incomingData: UpdateProductBodyType = {
+        name: 'Updated Polo',
+        publishedAt: new Date('2026-12-07T00:00:00.000Z'),
+        basePrice: 155000,
+        virtualPrice: 210000,
+        brandId: 5,
+        images: ['https://cdn.example.com/polo-v2.jpg'],
+        categories: [2, 3],
+        variants: [{ value: 'Size', options: ['L', 'M', 'XL'] }],
+        skus: [
+          { value: 'L', price: 170000, stock: 12, image: 'l-new.jpg' },
+          { value: 'M', price: 155000, stock: 9, image: 'm-new.jpg' },
+          { value: 'XL', price: 180000, stock: 4, image: 'xl.jpg' },
+        ],
+      }
+
+      const result = await repo.update({
+        id: 101,
+        updatedById: ADMIN_USER_ID,
+        data: incomingData,
+        languageId: 'vi',
+      })
+
+      expect(result).toEqual(updatedDetail)
+      expect(callOrder).toEqual([
+        'lock',
+        'loadSKUs',
+        'deleteSKUs',
+        'updateSKU:20',
+        'updateSKU:30',
+        'createSKUs',
+        'updateProduct',
+      ])
+      const deleteArgs = (
+        tx.sKU.updateMany.mock.calls[0] as [
+          {
+            where: { id: { in: number[] }; deletedAt: null }
+            data: { deletedAt: Date; deletedById: number }
+          },
+        ]
+      )[0]
+      expect(deleteArgs.where).toEqual({ id: { in: [10] }, deletedAt: null })
+      expect(deleteArgs.data.deletedAt).toBeInstanceOf(Date)
+      expect(deleteArgs.data.deletedById).toBe(ADMIN_USER_ID)
+      expect(tx.sKU.update).toHaveBeenNthCalledWith(1, {
+        where: { id: 20 },
+        data: { price: 155000, stock: 9, image: 'm-new.jpg', updatedById: ADMIN_USER_ID },
+      })
+      expect(tx.sKU.update).toHaveBeenNthCalledWith(2, {
+        where: { id: 30 },
+        data: { price: 170000, stock: 12, image: 'l-new.jpg', updatedById: ADMIN_USER_ID },
+      })
+      // Admin editing Seller A's product must preserve Seller A as SKU.createdById
+      expect(tx.sKU.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            value: 'XL',
+            price: 180000,
+            stock: 4,
+            image: 'xl.jpg',
+            productId: 101,
+            createdById: SELLER_A_ID,
+            updatedById: ADMIN_USER_ID,
+          },
+        ],
+      })
+
+      const productUpdateArgs = (
+        tx.product.update.mock.calls[0] as [
+          {
+            where: { id: number; deletedAt: null }
+            data: Record<string, unknown>
+            include: Record<string, unknown>
+          },
+        ]
+      )[0]
+      expect(productUpdateArgs.where).toEqual({ id: 101, deletedAt: null })
+      expect(productUpdateArgs.data.createdById).toBeUndefined()
+      expect(productUpdateArgs.data.updatedById).toBe(ADMIN_USER_ID)
+      expect(productUpdateArgs.data.categories).toEqual({ set: [{ id: 2 }, { id: 3 }] })
+      expect(productUpdateArgs.data.publishedAt).toEqual(incomingData.publishedAt)
+    })
+
+    it('update preserves publishedAt when undefined and explicitly sets null when publishedAt is null', async () => {
+      const makeTx = () => ({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 101, createdById: SELLER_A_ID }]),
+        sKU: {
+          findMany: jest.fn().mockResolvedValue([{ id: 20, value: 'M', price: 150000, stock: 10, image: 'm.jpg' }]),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          update: jest.fn().mockResolvedValue({ id: 20 }),
+          createMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        product: {
+          update: jest.fn().mockResolvedValue({ id: 101 }),
+        },
+      })
+
+      const baseUpdate: UpdateProductBodyType = {
+        ...createPayload,
+        variants: [{ value: 'Size', options: ['M'] }],
+        skus: [{ value: 'M', price: 150000, stock: 10, image: 'm.jpg' }],
+      }
+
+      const txOmit = makeTx()
+      const repoOmit = new ProductRepo({
+        $transaction: jest.fn((cb: (client: typeof txOmit) => unknown) => Promise.resolve(cb(txOmit))),
+      } as unknown as PrismaService)
+      await repoOmit.update({
+        id: 101,
+        updatedById: SELLER_A_ID,
+        data: { ...baseUpdate, publishedAt: undefined },
+        languageId: 'vi',
+      })
+      const omitData = (txOmit.product.update.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data
+      expect(omitData.publishedAt).toBeUndefined()
+      expect(txOmit.sKU.updateMany).not.toHaveBeenCalled()
+
+      const txNull = makeTx()
+      const repoNull = new ProductRepo({
+        $transaction: jest.fn((cb: (client: typeof txNull) => unknown) => Promise.resolve(cb(txNull))),
+      } as unknown as PrismaService)
+      await repoNull.update({
+        id: 101,
+        updatedById: SELLER_A_ID,
+        data: { ...baseUpdate, publishedAt: null },
+        languageId: 'vi',
+      })
+      const nullData = (txNull.product.update.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data
+      expect(nullData.publishedAt).toBeNull()
+      expect(txNull.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('propagates mid-transaction failure so Prisma rolls back the entire update transaction', async () => {
+      const txError = new Error('DB write failed mid-transaction')
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 101, createdById: SELLER_A_ID }]),
+        sKU: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          update: jest.fn(),
+          createMany: jest.fn().mockRejectedValue(txError),
+        },
+        product: {
+          update: jest.fn(),
+        },
+      }
+      const prismaMock = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+
+      await expect(
+        repo.update({
+          id: 101,
+          updatedById: SELLER_A_ID,
+          data: createPayload,
+          languageId: 'vi',
+        }),
+      ).rejects.toBe(txError)
+      expect(tx.product.update).not.toHaveBeenCalled()
     })
   })
 })

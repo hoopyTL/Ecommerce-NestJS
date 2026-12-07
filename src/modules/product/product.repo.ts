@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common'
 import { ALL_LANGUAGE_CODE, OrderBy, OrderByType, SortByType } from 'src/shared/constants/other.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { CreateProductBodyType, GetProductDetailResType, GetProductsResType } from './product.model'
+import {
+  CreateProductBodyType,
+  GetProductDetailResType,
+  GetProductsResType,
+  UpdateProductBodyType,
+  UpsertSKUBodyType,
+} from './product.model'
 import { Prisma } from '@prisma/client'
 
 export interface ProductListParams {
@@ -200,6 +206,107 @@ export class ProductRepo {
         },
       },
       include: this.buildDetailInclude(params.languageId),
+    })
+  }
+
+  findActiveOwnerById(id: number): Promise<{ id: number; createdById: number } | null> {
+    return this.prismaService.product.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, createdById: true },
+    })
+  }
+
+  update(params: {
+    id: number
+    updatedById: number
+    data: UpdateProductBodyType
+    languageId: string
+  }): Promise<GetProductDetailResType | null> {
+    return this.prismaService.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<
+        Array<{ id: number; createdById: number }>
+      >`SELECT id, "createdById" FROM "Product" WHERE id = ${params.id} AND "deletedAt" IS NULL FOR UPDATE`
+
+      if (lockedRows.length === 0) {
+        return null
+      }
+
+      const lockedProduct = lockedRows[0]
+      const existingSkus = await tx.sKU.findMany({
+        where: {
+          productId: params.id,
+          deletedAt: null,
+        },
+        orderBy: { id: 'asc' },
+      })
+
+      const existingByValue = new Map(existingSkus.map((sku) => [sku.value, sku]))
+      const incomingByValue = new Set(params.data.skus.map((sku) => sku.value))
+
+      const skuIdsToDelete: number[] = []
+      for (const sku of existingSkus) {
+        if (!incomingByValue.has(sku.value)) {
+          skuIdsToDelete.push(sku.id)
+        }
+      }
+
+      const skusToUpdate: Array<{ id: number; price: number; stock: number; image: string }> = []
+      const skusToCreate: Array<UpsertSKUBodyType> = []
+
+      for (const sku of params.data.skus) {
+        const existing = existingByValue.get(sku.value)
+        if (existing) {
+          skusToUpdate.push({ id: existing.id, price: sku.price, stock: sku.stock, image: sku.image })
+        } else {
+          skusToCreate.push(sku)
+        }
+      }
+
+      skusToUpdate.sort((a, b) => a.id - b.id)
+
+      const now = new Date()
+      const { name, basePrice, virtualPrice, brandId, images, variants, categories, publishedAt } = params.data
+
+      if (skuIdsToDelete.length > 0) {
+        await tx.sKU.updateMany({
+          where: { id: { in: skuIdsToDelete }, deletedAt: null },
+          data: { deletedAt: now, deletedById: params.updatedById },
+        })
+      }
+
+      for (const sku of skusToUpdate) {
+        await tx.sKU.update({
+          where: { id: sku.id },
+          data: { price: sku.price, stock: sku.stock, image: sku.image, updatedById: params.updatedById },
+        })
+      }
+
+      if (skusToCreate.length > 0) {
+        await tx.sKU.createMany({
+          data: skusToCreate.map((sku) => ({
+            ...sku,
+            productId: params.id,
+            createdById: lockedProduct.createdById,
+            updatedById: params.updatedById,
+          })),
+        })
+      }
+
+      return tx.product.update({
+        where: { id: params.id, deletedAt: null },
+        data: {
+          name,
+          basePrice,
+          virtualPrice,
+          brandId,
+          images,
+          variants,
+          categories: { set: categories?.map((id) => ({ id })) },
+          updatedById: params.updatedById,
+          ...(publishedAt !== undefined ? { publishedAt } : {}),
+        },
+        include: this.buildDetailInclude(params.languageId),
+      })
     })
   }
 }

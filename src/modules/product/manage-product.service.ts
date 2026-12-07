@@ -1,4 +1,8 @@
-import { isForeignKeyConstraintPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
+import {
+  isForeignKeyConstraintPrismaError,
+  isNotFoundPrismaError,
+  isUniqueConstraintPrismaError,
+} from 'src/shared/helpers'
 import { Injectable } from '@nestjs/common'
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
@@ -7,6 +11,7 @@ import {
   GetManageProductsQueryType,
   GetProductDetailResType,
   GetProductsResType,
+  UpdateProductBodyType,
 } from './product.model'
 import { ProductRepo } from './product.repo'
 import { ForbiddenAccessException, NotFoundRecordException } from 'src/shared/error'
@@ -98,6 +103,33 @@ export class ManageProductService {
         throw SKUValueAlreadyExistsException
       }
       if (isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundRecordException
+      }
+      throw error
+    }
+  }
+
+  async update(params: {
+    id: number
+    data: UpdateProductBodyType
+    updatedById: number
+    languageId: string
+  }): Promise<GetProductDetailResType> {
+    const existingProduct = await this.productRepo.findActiveOwnerById(params.id)
+    if (!existingProduct) {
+      throw NotFoundRecordException
+    }
+    await this.validateOwnership(existingProduct.createdById, params.updatedById)
+    await this.validateBrandAndCategories(params.data.brandId, params.data.categories)
+    try {
+      const product = await this.productRepo.update(params)
+      if (!product) throw NotFoundRecordException
+      return product
+    } catch (error) {
+      if (isUniqueConstraintPrismaError(error)) {
+        throw SKUValueAlreadyExistsException
+      }
+      if (isNotFoundPrismaError(error) || isForeignKeyConstraintPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error

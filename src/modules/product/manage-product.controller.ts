@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ManageProductService } from './manage-product.service'
 import { ZodSerializerDto } from 'nestjs-zod'
@@ -9,6 +9,7 @@ import {
   GetProductDetailResDTO,
   GetProductParamsDTO,
   GetProductsResDTO,
+  UpdateProductBodyDTO,
 } from './product.dto'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { I18nLang } from 'nestjs-i18n'
@@ -41,5 +42,23 @@ export class ManageProductController {
   @ResponseMessage('Product created successfully')
   create(@Body() body: CreateProductBodyDTO, @ActiveUser('userId') userId: number, @I18nLang() lang: string) {
     return this.manageProductService.create({ data: body, createdById: userId, languageId: lang })
+  }
+
+  @Put(':productId')
+  @ApiOperation({ summary: 'Update product' })
+  @ZodSerializerDto(GetProductDetailResDTO)
+  @ResponseMessage('Product updated successfully')
+  update(
+    @Param() params: GetProductParamsDTO,
+    @Body() body: UpdateProductBodyDTO,
+    @ActiveUser('userId') userId: number,
+    @I18nLang() lang: string,
+  ) {
+    return this.manageProductService.update({
+      id: params.productId,
+      data: body,
+      updatedById: userId,
+      languageId: lang,
+    })
   }
 }
