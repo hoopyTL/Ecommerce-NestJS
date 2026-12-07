@@ -7,13 +7,13 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test,scripts}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,apps,libs,test,scripts,prisma}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -23,7 +23,10 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "prisma:seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
-    "permissions:sync": "ts-node -r tsconfig-paths/register scripts/sync-permissions.ts"
+    "prisma:seed:dev": "ts-node -r tsconfig-paths/register prisma/seed-dev.ts",
+    "prisma:seed:dev:reset": "ts-node -r tsconfig-paths/register prisma/seed-dev.ts --reset",
+    "permissions:sync": "ts-node -r tsconfig-paths/register scripts/sync-permissions.ts",
+    "db:setup:dev": "npm run prisma:migrate && npm run prisma:seed && npm run permissions:sync && npm run prisma:seed:dev"
   },
   "prisma": {
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"

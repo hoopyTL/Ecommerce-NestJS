@@ -1,60 +1,170 @@
 import { PrismaClient, UserStatus } from '@prisma/client'
-import { envConfig } from '../src/shared/config/env.config'
-import { RoleName } from '../src/shared/constants/role.constant'
-import { HashingService } from '../src/shared/services/hashing.service'
+import { envConfig } from 'src/shared/config/env.config'
+import { RoleName } from 'src/shared/constants/role.constant'
+import { HashingService } from 'src/shared/services/hashing.service'
 
-const prisma = new PrismaClient()
-const hashingService = new HashingService()
+export const SYSTEM_ROLES = [
+  { name: RoleName.Admin, description: 'Admin role' },
+  { name: RoleName.Client, description: 'Client role' },
+  { name: RoleName.Seller, description: 'Seller role' },
+] as const
 
-async function main() {
-  const existingRoleCount = await prisma.role.count({
-    where: { deletedAt: null },
-  })
+export const SYSTEM_LANGUAGES = [
+  { id: 'en', name: 'English' },
+  { id: 'vi', name: 'Vietnamese' },
+] as const
 
-  if (existingRoleCount === 0) {
-    await prisma.role.createMany({
-      data: [
-        { name: RoleName.Admin, description: 'Admin role' },
-        { name: RoleName.Client, description: 'Client role' },
-        { name: RoleName.Seller, description: 'Seller role' },
-      ],
+export interface SystemSeedConfig {
+  adminEmail: string
+  adminName: string
+  adminPassword: string
+  adminPhoneNumber: string
+}
+
+export interface SystemSeedResult {
+  createdRoles: string[]
+  adminCreated: boolean
+  adminUserId: number
+  createdLanguages: string[]
+  restoredLanguages: string[]
+}
+
+const defaultHashingService = new HashingService()
+
+export async function seedSystem(
+  prisma: PrismaClient,
+  config: SystemSeedConfig = {
+    adminEmail: envConfig.ADMIN_EMAIL,
+    adminName: envConfig.ADMIN_NAME,
+    adminPassword: envConfig.ADMIN_PASSWORD,
+    adminPhoneNumber: envConfig.ADMIN_PHONE_NUMBER,
+  },
+  hashingService: HashingService = defaultHashingService,
+): Promise<SystemSeedResult> {
+  const createdRoles: string[] = []
+
+  for (const roleSpec of SYSTEM_ROLES) {
+    const existingRole = await prisma.role.findFirst({
+      where: { name: roleSpec.name, deletedAt: null },
+      select: { id: true },
     })
-    console.log('Created default roles: ADMIN, CLIENT, SELLER')
-  } else {
-    console.log(`Roles already exist (${existingRoleCount}), skipping role creation`)
+
+    if (!existingRole) {
+      await prisma.role.create({
+        data: {
+          name: roleSpec.name,
+          description: roleSpec.description,
+          isActive: true,
+        },
+      })
+      createdRoles.push(roleSpec.name)
+    }
   }
 
   const adminRole = await prisma.role.findFirstOrThrow({
     where: { name: RoleName.Admin, deletedAt: null },
+    select: { id: true },
   })
 
-  const existingAdmin = await prisma.user.findFirst({
-    where: { email: envConfig.ADMIN_EMAIL, deletedAt: null },
+  let adminUser = await prisma.user.findFirst({
+    where: { email: config.adminEmail, deletedAt: null },
+    select: { id: true },
   })
+  let adminCreated = false
 
-  if (!existingAdmin) {
-    const hashedPassword = await hashingService.hash(envConfig.ADMIN_PASSWORD)
-    await prisma.user.create({
+  if (!adminUser) {
+    const hashedPassword = await hashingService.hash(config.adminPassword)
+    adminUser = await prisma.user.create({
       data: {
-        email: envConfig.ADMIN_EMAIL,
-        name: envConfig.ADMIN_NAME,
+        email: config.adminEmail,
+        name: config.adminName,
         password: hashedPassword,
-        phoneNumber: envConfig.ADMIN_PHONE_NUMBER,
+        phoneNumber: config.adminPhoneNumber,
         roleId: adminRole.id,
         status: UserStatus.ACTIVE,
       },
+      select: { id: true },
     })
-    console.log(`Created default Admin user: ${envConfig.ADMIN_EMAIL}`)
-  } else {
-    console.log(`Admin user already exists (${envConfig.ADMIN_EMAIL}), skipping`)
+    adminCreated = true
+  }
+
+  const createdLanguages: string[] = []
+  const restoredLanguages: string[] = []
+
+  for (const langSpec of SYSTEM_LANGUAGES) {
+    const existingLanguage = await prisma.language.findUnique({
+      where: { id: langSpec.id },
+      select: { id: true, deletedAt: true },
+    })
+
+    if (!existingLanguage) {
+      await prisma.language.create({
+        data: {
+          id: langSpec.id,
+          name: langSpec.name,
+          createdById: adminUser.id,
+          updatedById: adminUser.id,
+        },
+      })
+      createdLanguages.push(langSpec.id)
+    } else if (existingLanguage.deletedAt !== null) {
+      await prisma.language.update({
+        where: { id: langSpec.id },
+        data: {
+          name: langSpec.name,
+          deletedAt: null,
+          deletedById: null,
+          updatedById: adminUser.id,
+        },
+      })
+      restoredLanguages.push(langSpec.id)
+    }
+  }
+
+  return {
+    createdRoles,
+    adminCreated,
+    adminUserId: adminUser.id,
+    createdLanguages,
+    restoredLanguages,
   }
 }
 
-main()
-  .catch((error) => {
-    console.error('Seed failed:', error)
+async function main() {
+  const prisma = new PrismaClient()
+
+  try {
+    const result = await seedSystem(prisma)
+
+    if (result.createdRoles.length > 0) {
+      console.log(`[seed] Created default roles: ${result.createdRoles.join(', ')}`)
+    } else {
+      console.log('[seed] Default roles already exist, skipping')
+    }
+
+    if (result.adminCreated) {
+      console.log(`[seed] Created default Admin user: ${envConfig.ADMIN_EMAIL}`)
+    } else {
+      console.log(`[seed] Admin user already exists (${envConfig.ADMIN_EMAIL}), skipping`)
+    }
+
+    if (result.createdLanguages.length > 0) {
+      console.log(`[seed] Created default languages: ${result.createdLanguages.join(', ')}`)
+    }
+    if (result.restoredLanguages.length > 0) {
+      console.log(`[seed] Restored soft-deleted languages: ${result.restoredLanguages.join(', ')}`)
+    }
+    if (result.createdLanguages.length === 0 && result.restoredLanguages.length === 0) {
+      console.log('[seed] Default languages (en, vi) already exist, skipping')
+    }
+  } finally {
+    await prisma.$disconnect()
+  }
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error('[seed] Failed:', error)
     process.exit(1)
   })
-  .finally(async () => {
-    await prisma.$disconnect()
-  })
+}
