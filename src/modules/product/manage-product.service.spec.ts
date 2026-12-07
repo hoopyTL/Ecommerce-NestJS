@@ -30,6 +30,7 @@ describe('ManageProductService', () => {
     create: jest.Mock
     findActiveOwnerById: jest.Mock
     update: jest.Mock
+    delete: jest.Mock
   }
   let sharedUserRepository: {
     findUnique: jest.Mock
@@ -89,6 +90,7 @@ describe('ManageProductService', () => {
       create: jest.fn(),
       findActiveOwnerById: jest.fn(),
       update: jest.fn(),
+      delete: jest.fn(),
     }
     sharedUserRepository = {
       findUnique: jest.fn(),
@@ -517,6 +519,62 @@ describe('ManageProductService', () => {
     })
   })
 
+  describe('delete', () => {
+    it('throws 404 NotFoundRecordException when product does not exist or is already soft-deleted', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue(null)
+
+      await expect(service.delete({ id: 999, deletedById: SELLER_A_ID })).rejects.toBe(NotFoundRecordException)
+      expect(sharedUserRepository.findUnique).not.toHaveBeenCalled()
+      expect(productRepo.delete).not.toHaveBeenCalled()
+    })
+
+    it('allows owner Seller to soft-delete own product without querying isAdmin', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.delete.mockResolvedValue({ id: 101 })
+
+      const result = await service.delete({ id: 101, deletedById: SELLER_A_ID })
+
+      expect(result).toEqual({ message: 'Delete successfully' })
+      expect(sharedUserRepository.findUnique).not.toHaveBeenCalled()
+      expect(productRepo.delete).toHaveBeenCalledWith({ id: 101, deletedById: SELLER_A_ID })
+    })
+
+    it('allows live Admin to soft-delete another shop product', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_B_ID })
+      sharedUserRepository.findUnique.mockResolvedValue({ id: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID })
+      productRepo.delete.mockResolvedValue({ id: 101 })
+
+      const result = await service.delete({ id: 101, deletedById: ADMIN_USER_ID })
+
+      expect(result).toEqual({ message: 'Delete successfully' })
+      expect(sharedUserRepository.findUnique).toHaveBeenCalledWith({ id: ADMIN_USER_ID })
+      expect(productRepo.delete).toHaveBeenCalledWith({ id: 101, deletedById: ADMIN_USER_ID })
+    })
+
+    it('throws 403 ForbiddenAccessException when non-Admin Seller deletes another shop product', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_B_ID })
+      sharedUserRepository.findUnique.mockResolvedValue({ id: SELLER_A_ID, roleId: SELLER_ROLE_ID })
+
+      await expect(service.delete({ id: 101, deletedById: SELLER_A_ID })).rejects.toBe(ForbiddenAccessException)
+      expect(productRepo.delete).not.toHaveBeenCalled()
+    })
+
+    it('maps Prisma P2025 race condition during delete to 404 NotFoundRecordException', async () => {
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.delete.mockRejectedValue(createPrismaKnownError('P2025'))
+
+      await expect(service.delete({ id: 101, deletedById: SELLER_A_ID })).rejects.toBe(NotFoundRecordException)
+    })
+
+    it('rethrows unexpected errors from productRepo.delete', async () => {
+      const unexpectedError = new Error('Connection lost')
+      productRepo.findActiveOwnerById.mockResolvedValue({ id: 101, createdById: SELLER_A_ID })
+      productRepo.delete.mockRejectedValue(unexpectedError)
+
+      await expect(service.delete({ id: 101, deletedById: SELLER_A_ID })).rejects.toBe(unexpectedError)
+    })
+  })
+
   describe('ProductRepo (create & active FK lookups)', () => {
     it('findActiveBrandById filters deletedAt: null and selects only id', async () => {
       const findFirst = jest.fn().mockResolvedValue({ id: 5 })
@@ -898,6 +956,111 @@ describe('ManageProductService', () => {
         }),
       ).rejects.toBe(txError)
       expect(tx.product.update).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('ProductRepo (cascade soft-delete)', () => {
+    it('executes 3-step cascade soft-delete inside $transaction in order (Product -> SKU -> ProductTranslation) with a shared timestamp', async () => {
+      const callOrder: string[] = []
+      const deletedProduct = { id: 101, deletedById: SELLER_A_ID }
+
+      const tx = {
+        product: {
+          update: jest.fn().mockImplementation(() => {
+            callOrder.push('deleteProduct')
+            return Promise.resolve(deletedProduct)
+          }),
+        },
+        sKU: {
+          updateMany: jest.fn().mockImplementation(() => {
+            callOrder.push('deleteSKUs')
+            return Promise.resolve({ count: 2 })
+          }),
+        },
+        productTranslation: {
+          updateMany: jest.fn().mockImplementation(() => {
+            callOrder.push('deleteTranslations')
+            return Promise.resolve({ count: 2 })
+          }),
+        },
+      }
+      const prismaMock = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+      const result = await repo.delete({ id: 101, deletedById: SELLER_A_ID })
+
+      expect(result).toEqual(deletedProduct)
+      expect(callOrder).toEqual(['deleteProduct', 'deleteSKUs', 'deleteTranslations'])
+
+      const productArgs = (
+        tx.product.update.mock.calls[0] as [
+          { where: { id: number; deletedAt: null }; data: { deletedAt: Date; deletedById: number } },
+        ]
+      )[0]
+      const skuArgs = (
+        tx.sKU.updateMany.mock.calls[0] as [
+          { where: { productId: number; deletedAt: null }; data: { deletedAt: Date; deletedById: number } },
+        ]
+      )[0]
+      const translationArgs = (
+        tx.productTranslation.updateMany.mock.calls[0] as [
+          { where: { productId: number; deletedAt: null }; data: { deletedAt: Date; deletedById: number } },
+        ]
+      )[0]
+
+      expect(productArgs.where).toEqual({ id: 101, deletedAt: null })
+      expect(productArgs.data.deletedAt).toBeInstanceOf(Date)
+      expect(productArgs.data.deletedById).toBe(SELLER_A_ID)
+
+      expect(skuArgs.where).toEqual({ productId: 101, deletedAt: null })
+      expect(skuArgs.data.deletedAt).toBe(productArgs.data.deletedAt)
+      expect(skuArgs.data.deletedById).toBe(SELLER_A_ID)
+
+      expect(translationArgs.where).toEqual({ productId: 101, deletedAt: null })
+      expect(translationArgs.data.deletedAt).toBe(productArgs.data.deletedAt)
+      expect(translationArgs.data.deletedById).toBe(SELLER_A_ID)
+    })
+
+    it('performs hard delete directly on product when isHard is true', async () => {
+      const deletedProduct = { id: 101 }
+      const hardDelete = jest.fn().mockResolvedValue(deletedProduct)
+      const transaction = jest.fn()
+      const prismaMock = {
+        product: { delete: hardDelete },
+        $transaction: transaction,
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+      const result = await repo.delete({ id: 101, deletedById: SELLER_A_ID }, true)
+
+      expect(result).toEqual(deletedProduct)
+      expect(transaction).not.toHaveBeenCalled()
+      expect(hardDelete).toHaveBeenCalledWith({ where: { id: 101 } })
+    })
+
+    it('propagates mid-transaction failure so Prisma rolls back the entire cascade delete transaction', async () => {
+      const txError = new Error('SKU cascade update failed')
+      const tx = {
+        product: {
+          update: jest.fn().mockResolvedValue({ id: 101 }),
+        },
+        sKU: {
+          updateMany: jest.fn().mockRejectedValue(txError),
+        },
+        productTranslation: {
+          updateMany: jest.fn(),
+        },
+      }
+      const prismaMock = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      } as unknown as PrismaService
+
+      const repo = new ProductRepo(prismaMock)
+
+      await expect(repo.delete({ id: 101, deletedById: SELLER_A_ID })).rejects.toBe(txError)
+      expect(tx.productTranslation.updateMany).not.toHaveBeenCalled()
     })
   })
 })

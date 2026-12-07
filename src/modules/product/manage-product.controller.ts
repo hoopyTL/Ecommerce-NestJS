@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ManageProductService } from './manage-product.service'
 import { ZodSerializerDto } from 'nestjs-zod'
@@ -13,6 +13,7 @@ import {
 } from './product.dto'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { I18nLang } from 'nestjs-i18n'
+import { MessageResDTO } from 'src/shared/dtos/res.dto'
 
 @ApiTags('Manage Products')
 @ApiBearerAuth()
@@ -60,5 +61,13 @@ export class ManageProductController {
       updatedById: userId,
       languageId: lang,
     })
+  }
+
+  @Delete(':productId')
+  @ApiOperation({ summary: 'Delete product' })
+  @ZodSerializerDto(MessageResDTO)
+  @ResponseMessage('Product deleted successfully')
+  delete(@Param() params: GetProductParamsDTO, @ActiveUser('userId') userId: number) {
+    return this.manageProductService.delete({ id: params.productId, deletedById: userId })
   }
 }

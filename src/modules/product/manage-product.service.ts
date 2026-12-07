@@ -15,6 +15,7 @@ import {
 } from './product.model'
 import { ProductRepo } from './product.repo'
 import { ForbiddenAccessException, NotFoundRecordException } from 'src/shared/error'
+import { MessageResType } from 'src/shared/models/res.model'
 import { SKUValueAlreadyExistsException } from './product.error'
 
 @Injectable()
@@ -130,6 +131,22 @@ export class ManageProductService {
         throw SKUValueAlreadyExistsException
       }
       if (isNotFoundPrismaError(error) || isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundRecordException
+      }
+      throw error
+    }
+  }
+
+  async delete(params: { id: number; deletedById: number }): Promise<MessageResType> {
+    const existingProduct = await this.productRepo.findActiveOwnerById(params.id)
+    if (!existingProduct) throw NotFoundRecordException
+
+    await this.validateOwnership(existingProduct.createdById, params.deletedById)
+    try {
+      await this.productRepo.delete(params)
+      return { message: 'Delete successfully' }
+    } catch (error) {
+      if (isNotFoundPrismaError(error)) {
         throw NotFoundRecordException
       }
       throw error

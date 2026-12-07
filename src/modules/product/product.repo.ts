@@ -5,6 +5,7 @@ import {
   CreateProductBodyType,
   GetProductDetailResType,
   GetProductsResType,
+  ProductType,
   UpdateProductBodyType,
   UpsertSKUBodyType,
 } from './product.model'
@@ -308,5 +309,26 @@ export class ProductRepo {
         include: this.buildDetailInclude(params.languageId),
       })
     })
+  }
+
+  delete(params: { id: number; deletedById: number }, isHard?: boolean): Promise<ProductType> {
+    return isHard
+      ? this.prismaService.product.delete({ where: { id: params.id } })
+      : this.prismaService.$transaction(async (tx) => {
+          const now = new Date()
+          const deletedProduct = await tx.product.update({
+            where: { id: params.id, deletedAt: null },
+            data: { deletedAt: now, deletedById: params.deletedById },
+          })
+          await tx.sKU.updateMany({
+            where: { productId: params.id, deletedAt: null },
+            data: { deletedAt: now, deletedById: params.deletedById },
+          })
+          await tx.productTranslation.updateMany({
+            where: { productId: params.id, deletedAt: null },
+            data: { deletedAt: now, deletedById: params.deletedById },
+          })
+          return deletedProduct
+        })
   }
 }
