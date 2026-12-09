@@ -20,6 +20,7 @@ describe('CartService & CartRepo', () => {
     list: jest.Mock
     create: jest.Mock
     update: jest.Mock
+    delete: jest.Mock
   }
 
   beforeEach(async () => {
@@ -27,6 +28,7 @@ describe('CartService & CartRepo', () => {
       list: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      delete: jest.fn(),
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -943,6 +945,108 @@ describe('CartService & CartRepo', () => {
       )
       expect(tx.cartItem.delete).toHaveBeenCalledWith({ where: { id: 10 } })
       expect(tx.cartItem.update).toHaveBeenCalledWith({ where: { id: 20 }, data: { quantity: 5 } })
+    })
+  })
+
+  describe('CartService.deleteCart', () => {
+    it('delegates userId and cartItemIds to CartRepo.delete and maps count to deletedCount', async () => {
+      cartRepo.delete.mockResolvedValue({ count: 2 })
+
+      const result = await service.deleteCart({
+        userId: 7,
+        body: { cartItemIds: [1, 2] },
+      })
+
+      expect(cartRepo.delete).toHaveBeenCalledWith({
+        userId: 7,
+        cartItemIds: [1, 2],
+      })
+      expect(result).toEqual({ deletedCount: 2 })
+    })
+
+    it('returns deletedCount 0 when no requested items belong to the user', async () => {
+      cartRepo.delete.mockResolvedValue({ count: 0 })
+
+      const result = await service.deleteCart({
+        userId: 7,
+        body: { cartItemIds: [999] },
+      })
+
+      expect(cartRepo.delete).toHaveBeenCalledWith({
+        userId: 7,
+        cartItemIds: [999],
+      })
+      expect(result).toEqual({ deletedCount: 0 })
+    })
+  })
+
+  describe('CartRepo.delete', () => {
+    const makeDeleteTxHarness = () => {
+      const tx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        cartItem: {
+          deleteMany: jest.fn(),
+        },
+      }
+      const $transaction = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+      const prismaMock = {
+        $transaction,
+      } as unknown as PrismaService
+
+      return { prismaMock, $transaction, tx }
+    }
+
+    it('opens $transaction, acquires advisory lock before deleting user-scoped cart items, and returns count', async () => {
+      const { prismaMock, $transaction, tx } = makeDeleteTxHarness()
+      tx.cartItem.deleteMany.mockResolvedValue({ count: 2 })
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.delete({ userId: 7, cartItemIds: [1, 2] })
+
+      expect($transaction).toHaveBeenCalledTimes(1)
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+      const [lockSqlStrings, ...lockValues] = tx.$executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+      expect(lockSqlStrings.join(' ')).toContain('pg_advisory_xact_lock')
+      expect(lockValues).toEqual(expect.arrayContaining([CART_MUTATION_LOCK_NAMESPACE, 7]))
+
+      expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: [1, 2] },
+          userId: 7,
+        },
+      })
+      expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.cartItem.deleteMany.mock.invocationCallOrder[0],
+      )
+      expect(result).toEqual({ count: 2 })
+    })
+
+    it('deduplicates duplicate cartItemIds before deleting', async () => {
+      const { prismaMock, tx } = makeDeleteTxHarness()
+      tx.cartItem.deleteMany.mockResolvedValue({ count: 2 })
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.delete({ userId: 7, cartItemIds: [3, 3, 5, 3] })
+
+      expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: [3, 5] },
+          userId: 7,
+        },
+      })
+      expect(result).toEqual({ count: 2 })
+    })
+
+    it('returns { count: 0 } without opening $transaction or acquiring advisory lock when cartItemIds is empty', async () => {
+      const { prismaMock, $transaction, tx } = makeDeleteTxHarness()
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.delete({ userId: 7, cartItemIds: [] })
+
+      expect(result).toEqual({ count: 0 })
+      expect($transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.cartItem.deleteMany).not.toHaveBeenCalled()
     })
   })
 })

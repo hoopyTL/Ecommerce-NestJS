@@ -45,6 +45,11 @@ export interface CartUpdateParams {
   body: UpdateCartItemBodyType
 }
 
+export interface CartDeleteParams {
+  userId: number
+  cartItemIds: number[]
+}
+
 @Injectable()
 export class CartRepo {
   constructor(private readonly prismaService: PrismaService) {}
@@ -276,6 +281,24 @@ export class CartRepo {
         data: { skuId, quantity },
       })
       return { status: 'OK', data: updated }
+    })
+  }
+
+  async delete(params: CartDeleteParams): Promise<{ count: number }> {
+    const { userId, cartItemIds } = params
+    const uniqueIds = Array.from(new Set(cartItemIds))
+    if (uniqueIds.length === 0) {
+      return { count: 0 }
+    }
+    return this.prismaService.$transaction(async (tx) => {
+      await this.acquireUserCartLock(tx, userId)
+      const deleted = await tx.cartItem.deleteMany({
+        where: {
+          id: { in: uniqueIds },
+          userId,
+        },
+      })
+      return { count: deleted.count }
     })
   }
 }

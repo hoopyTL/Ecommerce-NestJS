@@ -8,7 +8,7 @@ import {
   NotFoundSKUException,
   OutOfStockSKUException,
 } from './cart.error'
-import { AddToCartBodyType, CartItemType, GetCartResType } from './cart.model'
+import { AddToCartBodyType, CartItemType, DeleteCartBodyType, DeleteCartResType, GetCartResType } from './cart.model'
 import { CartListParams, CartRepo, CartUpdateParams, UpdateCartItemResult } from './cart.repo'
 import { isForeignKeyConstraintPrismaError, isNotFoundPrismaError } from 'src/shared/helpers'
 
@@ -77,5 +77,13 @@ export class CartService {
       }
       throw error
     }
+  }
+
+  async deleteCart(params: { userId: number; body: DeleteCartBodyType }): Promise<DeleteCartResType> {
+    const { count } = await this.cartRepo.delete({
+      userId: params.userId,
+      cartItemIds: params.body.cartItemIds,
+    })
+    return { deletedCount: count }
   }
 }

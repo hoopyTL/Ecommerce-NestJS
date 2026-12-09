@@ -52,7 +52,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     await prismaService.$disconnect()
   })
 
-  it('collects the 43 protected routes from AppModule controllers with uppercase modules', async () => {
+  it('collects the 47 protected routes from AppModule controllers with uppercase modules', async () => {
     const app = await NestFactory.createApplicationContext(PermissionSyncCliModule, {
       logger: false,
     })
@@ -62,7 +62,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       const metadataScanner = app.get(MetadataScanner)
       const routes = collectProtectedRoutes(discoveryService, metadataScanner, 'api/v1')
 
-      expect(routes).toHaveLength(43)
+      expect(routes).toHaveLength(47)
       expect(routes).toEqual(
         expect.arrayContaining([
           { method: HTTPMethod.POST, path: '/api/v1/brands', module: 'BRANDS' },
@@ -84,6 +84,10 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
             path: '/api/v1/brand-translations/:brandTranslationId',
             module: 'BRAND-TRANSLATIONS',
           },
+          { method: HTTPMethod.GET, path: '/api/v1/cart', module: 'CART' },
+          { method: HTTPMethod.POST, path: '/api/v1/cart', module: 'CART' },
+          { method: HTTPMethod.PUT, path: '/api/v1/cart/:cartItemId', module: 'CART' },
+          { method: HTTPMethod.POST, path: '/api/v1/cart/delete', module: 'CART' },
           { method: HTTPMethod.POST, path: '/api/v1/categories', module: 'CATEGORIES' },
           { method: HTTPMethod.PUT, path: '/api/v1/categories/:categoryId', module: 'CATEGORIES' },
           { method: HTTPMethod.DELETE, path: '/api/v1/categories/:categoryId', module: 'CATEGORIES' },

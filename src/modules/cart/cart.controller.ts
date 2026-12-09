@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { CartService } from './cart.service'
 import {
   AddToCartBodyDTO,
   CartItemResDTO,
+  DeleteCartBodyDTO,
+  DeleteCartResDTO,
   GetCartItemParamsDTO,
   GetCartQueryDTO,
   GetCartResDTO,
@@ -56,5 +58,14 @@ export class CartController {
     @ActiveUser('userId') userId: number,
   ) {
     return this.cartService.updateCartItem({ userId, cartItemId: params.cartItemId, body })
+  }
+
+  @Post('delete')
+  @ApiOperation({ summary: 'Delete selected cart items' })
+  @ZodSerializerDto(DeleteCartResDTO)
+  @ResponseMessage('Cart items deleted successfully')
+  @HttpCode(HttpStatus.OK)
+  deleteCart(@Body() body: DeleteCartBodyDTO, @ActiveUser('userId') userId: number) {
+    return this.cartService.deleteCart({ userId, body })
   }
 }
