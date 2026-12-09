@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { ALL_LANGUAGE_CODE } from 'src/shared/constants/other.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { AddToCartBodyType, CartGroupByShopType, CartItemType, GetCartResType } from './cart.model'
+import {
+  AddToCartBodyType,
+  CartGroupByShopType,
+  CartItemType,
+  GetCartResType,
+  UpdateCartItemBodyType,
+} from './cart.model'
 
 export const CART_MUTATION_LOCK_NAMESPACE = 1001
 
@@ -31,6 +37,12 @@ export interface CartListParams {
 export interface CartCreateParams {
   userId: number
   body: AddToCartBodyType
+}
+
+export interface CartUpdateParams {
+  userId: number
+  cartItemId: number
+  body: UpdateCartItemBodyType
 }
 
 @Injectable()
@@ -207,6 +219,63 @@ export class CartRepo {
           })
 
       return { status: 'OK', data: cartItem }
+    })
+  }
+
+  async update(params: CartUpdateParams): Promise<UpdateCartItemResult> {
+    const {
+      userId,
+      cartItemId,
+      body: { skuId, quantity },
+    } = params
+
+    return this.prismaService.$transaction<UpdateCartItemResult>(async (tx) => {
+      await this.acquireUserCartLock(tx, userId)
+      const now = new Date()
+      const lockedRows = await tx.$queryRaw<Array<{ id: number; skuId: number; quantity: number }>>`
+        SELECT id, "skuId", quantity FROM "CartItem" WHERE "userId" = ${userId} AND (id = ${cartItemId} OR "skuId" = ${skuId}) ORDER BY id ASC FOR UPDATE
+      `
+      const currentItem = lockedRows.find((row) => row.id === cartItemId)
+      if (!currentItem) {
+        return { status: 'NOT_FOUND_CART_ITEM' }
+      }
+
+      let expectedProductId: number | undefined
+      if (skuId !== currentItem.skuId) {
+        const currentSku = await tx.sKU.findUnique({
+          where: { id: currentItem.skuId },
+          select: { productId: true },
+        })
+        expectedProductId = currentSku?.productId
+      }
+
+      const skuValidation = await this.validateActiveSKUInTx(tx, { skuId, userId, now, expectedProductId })
+      if (!skuValidation.ok) {
+        return { status: skuValidation.status }
+      }
+
+      const targetItem = lockedRows.find((row) => row.skuId === skuId && row.id !== cartItemId)
+      if (targetItem) {
+        const mergedQuantity = targetItem.quantity + quantity
+        if (mergedQuantity > skuValidation.sku.stock) {
+          return { status: 'INVALID_QUANTITY' }
+        }
+        await tx.cartItem.delete({ where: { id: currentItem.id } })
+        const merged = await tx.cartItem.update({
+          where: { id: targetItem.id },
+          data: { quantity: mergedQuantity },
+        })
+        return { status: 'OK', data: merged }
+      }
+
+      if (quantity > skuValidation.sku.stock) {
+        return { status: 'INVALID_QUANTITY' }
+      }
+      const updated = await tx.cartItem.update({
+        where: { id: currentItem.id },
+        data: { skuId, quantity },
+      })
+      return { status: 'OK', data: updated }
     })
   }
 }

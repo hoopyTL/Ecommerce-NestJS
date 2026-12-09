@@ -9,7 +9,7 @@ import {
   OutOfStockSKUException,
 } from './cart.error'
 import { AddToCartBodyType, CartItemType, GetCartResType } from './cart.model'
-import { CartListParams, CartRepo, UpdateCartItemResult } from './cart.repo'
+import { CartListParams, CartRepo, CartUpdateParams, UpdateCartItemResult } from './cart.repo'
 import { isForeignKeyConstraintPrismaError, isNotFoundPrismaError } from 'src/shared/helpers'
 
 @Injectable()
@@ -46,6 +46,24 @@ export class CartService {
   async addToCart(params: { userId: number; body: AddToCartBodyType }): Promise<CartItemType> {
     try {
       const result = await this.cartRepo.create(params)
+      if (result.status !== 'OK') {
+        this.throwCartFailure(result.status)
+      }
+      return result.data
+    } catch (error) {
+      if (isForeignKeyConstraintPrismaError(error)) {
+        throw NotFoundSKUException
+      }
+      if (isNotFoundPrismaError(error)) {
+        throw NotFoundCartItemException
+      }
+      throw error
+    }
+  }
+
+  async updateCartItem(params: CartUpdateParams): Promise<CartItemType> {
+    try {
+      const result = await this.cartRepo.update(params)
       if (result.status !== 'OK') {
         this.throwCartFailure(result.status)
       }

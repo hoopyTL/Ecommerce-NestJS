@@ -4,6 +4,7 @@ import { ALL_LANGUAGE_CODE } from 'src/shared/constants/other.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import {
   CannotAddOwnProductToCartException,
+  DifferentProductSKUException,
   InvalidQuantityException,
   NotFoundCartItemException,
   NotFoundProductException,
@@ -18,12 +19,14 @@ describe('CartService & CartRepo', () => {
   let cartRepo: {
     list: jest.Mock
     create: jest.Mock
+    update: jest.Mock
   }
 
   beforeEach(async () => {
     cartRepo = {
       list: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -574,6 +577,372 @@ describe('CartService & CartRepo', () => {
 
       expect(result).toEqual({ status: 'OUT_OF_STOCK' })
       expect(tx.$queryRaw).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('CartService.updateCartItem', () => {
+    const fixedDate = new Date('2026-12-09T00:00:00.000Z')
+    const sampleCartItem = {
+      id: 20,
+      quantity: 5,
+      skuId: 202,
+      userId: 7,
+      createdAt: fixedDate,
+      updatedAt: fixedDate,
+    }
+
+    it('returns the updated or merged CartItem when CartRepo.update succeeds', async () => {
+      cartRepo.update.mockResolvedValue({ status: 'OK', data: sampleCartItem })
+
+      const result = await service.updateCartItem({
+        userId: 7,
+        cartItemId: 10,
+        body: { skuId: 202, quantity: 3 },
+      })
+
+      expect(cartRepo.update).toHaveBeenCalledWith({
+        userId: 7,
+        cartItemId: 10,
+        body: { skuId: 202, quantity: 3 },
+      })
+      expect(result).toEqual(sampleCartItem)
+    })
+
+    it.each([
+      ['NOT_FOUND_CART_ITEM', NotFoundCartItemException],
+      ['NOT_FOUND_SKU', NotFoundSKUException],
+      ['NOT_FOUND_PRODUCT', NotFoundProductException],
+      ['DIFFERENT_PRODUCT_SKU', DifferentProductSKUException],
+      ['OWN_PRODUCT', CannotAddOwnProductToCartException],
+      ['OUT_OF_STOCK', OutOfStockSKUException],
+      ['INVALID_QUANTITY', InvalidQuantityException],
+    ] as const)('maps repo failure status %s to the corresponding domain exception', async (status, expectedError) => {
+      cartRepo.update.mockResolvedValue({ status })
+
+      await expect(
+        service.updateCartItem({
+          userId: 7,
+          cartItemId: 10,
+          body: { skuId: 202, quantity: 1 },
+        }),
+      ).rejects.toBe(expectedError)
+    })
+
+    it('maps Prisma P2025 record not found error to NotFoundCartItemException', async () => {
+      cartRepo.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Record not found', {
+          code: 'P2025',
+          clientVersion: '6.0.0',
+        }),
+      )
+
+      await expect(
+        service.updateCartItem({
+          userId: 7,
+          cartItemId: 10,
+          body: { skuId: 202, quantity: 1 },
+        }),
+      ).rejects.toBe(NotFoundCartItemException)
+    })
+
+    it('maps Prisma P2003 foreign key error to NotFoundSKUException', async () => {
+      cartRepo.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Foreign key constraint failed', {
+          code: 'P2003',
+          clientVersion: '6.0.0',
+        }),
+      )
+
+      await expect(
+        service.updateCartItem({
+          userId: 7,
+          cartItemId: 10,
+          body: { skuId: 202, quantity: 1 },
+        }),
+      ).rejects.toBe(NotFoundSKUException)
+    })
+
+    it('rethrows unexpected errors unchanged', async () => {
+      const unexpectedError = new Error('Transaction aborted')
+      cartRepo.update.mockRejectedValue(unexpectedError)
+
+      await expect(
+        service.updateCartItem({
+          userId: 7,
+          cartItemId: 10,
+          body: { skuId: 202, quantity: 1 },
+        }),
+      ).rejects.toBe(unexpectedError)
+    })
+  })
+
+  describe('CartRepo.update', () => {
+    const pastDate = new Date('2026-01-01T00:00:00.000Z')
+
+    const makeUpdateTxHarness = () => {
+      const tx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        sKU: {
+          findUnique: jest.fn(),
+          findFirst: jest.fn(),
+        },
+        cartItem: {
+          update: jest.fn(),
+          delete: jest.fn(),
+        },
+      }
+      const $transaction = jest.fn(async <T>(cb: (client: typeof tx) => Promise<T>) => cb(tx))
+      const prismaMock = { $transaction } as unknown as PrismaService
+      return { prismaMock, $transaction, tx }
+    }
+
+    const makeActiveSku = (overrides?: {
+      id?: number
+      stock?: number
+      productId?: number
+      product?: Partial<{
+        id: number
+        deletedAt: Date | null
+        publishedAt: Date | null
+        createdById: number
+      }>
+    }) => {
+      const productId = overrides?.productId ?? 50
+      return {
+        id: overrides?.id ?? 101,
+        stock: overrides?.stock ?? 5,
+        productId,
+        product: {
+          id: overrides?.product?.id ?? productId,
+          deletedAt: overrides?.product?.deletedAt !== undefined ? overrides.product.deletedAt : null,
+          publishedAt: overrides?.product?.publishedAt !== undefined ? overrides.product.publishedAt : pastDate,
+          createdById: overrides?.product?.createdById ?? 99,
+        },
+      }
+    }
+
+    it('acquires advisory lock and locks candidate CartItem rows with ORDER BY id ASC FOR UPDATE, returning NOT_FOUND_CART_ITEM before querying SKU when item is missing or owned by another user', async () => {
+      const { prismaMock, $transaction, tx } = makeUpdateTxHarness()
+      // Only another row with matching target skuId is returned; cartItemId 10 is absent
+      tx.$queryRaw.mockResolvedValue([{ id: 20, skuId: 202, quantity: 2 }])
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 202, quantity: 1 } })
+
+      expect($transaction).toHaveBeenCalledTimes(1)
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+      const [lockSqlStrings, ...lockValues] = tx.$executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+      expect(lockSqlStrings.join(' ')).toContain('pg_advisory_xact_lock')
+      expect(lockValues).toEqual(expect.arrayContaining([CART_MUTATION_LOCK_NAMESPACE, 7]))
+
+      expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.$queryRaw.mock.invocationCallOrder[0])
+
+      const [selectSqlStrings] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray]
+      const selectSql = selectSqlStrings.join(' ')
+      expect(selectSql).toContain('"CartItem"')
+      expect(selectSql).toContain('ORDER BY id ASC')
+      expect(selectSql).toContain('FOR UPDATE')
+
+      expect(result).toEqual({ status: 'NOT_FOUND_CART_ITEM' })
+      expect(tx.sKU.findUnique).not.toHaveBeenCalled()
+      expect(tx.sKU.findFirst).not.toHaveBeenCalled()
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+    })
+
+    it('updates quantity on same SKU without querying currentSku, allowing reduction from overstock to <= stock', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      const updatedRow = {
+        id: 10,
+        userId: 7,
+        skuId: 101,
+        quantity: 3,
+        createdAt: pastDate,
+        updatedAt: pastDate,
+      }
+      // Existing cart row is currently overstocked (10 > stock 4), user reduces to 3 <= 4
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 10 }])
+      tx.sKU.findUnique.mockResolvedValue(makeActiveSku({ id: 101, stock: 4, productId: 50 }))
+      tx.cartItem.update.mockResolvedValue(updatedRow)
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 101, quantity: 3 } })
+
+      expect(tx.sKU.findUnique).toHaveBeenCalledTimes(1)
+      expect(tx.cartItem.update).toHaveBeenCalledWith({
+        where: { id: 10 },
+        data: { skuId: 101, quantity: 3 },
+      })
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+      expect(result).toEqual({ status: 'OK', data: updatedRow })
+    })
+
+    it('returns INVALID_QUANTITY without writing when updated quantity exceeds stock on same SKU', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 2 }])
+      tx.sKU.findUnique.mockResolvedValue(makeActiveSku({ id: 101, stock: 4, productId: 50 }))
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 101, quantity: 5 } })
+
+      expect(result).toEqual({ status: 'INVALID_QUANTITY' })
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+    })
+
+    it('returns OUT_OF_STOCK when same SKU stock is 0', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 2 }])
+      tx.sKU.findUnique.mockResolvedValue(makeActiveSku({ id: 101, stock: 0, productId: 50 }))
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 101, quantity: 1 } })
+
+      expect(result).toEqual({ status: 'OUT_OF_STOCK' })
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+    })
+
+    it('switches to another active SKU of the same Product (including away from a soft-deleted old SKU without filtering deletedAt on currentSku)', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      const updatedRow = {
+        id: 10,
+        userId: 7,
+        skuId: 102,
+        quantity: 2,
+        createdAt: pastDate,
+        updatedAt: pastDate,
+      }
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 1 }])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        .mockResolvedValueOnce(makeActiveSku({ id: 102, stock: 5, productId: 50 }))
+      tx.cartItem.update.mockResolvedValue(updatedRow)
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 102, quantity: 2 } })
+
+      expect(tx.sKU.findUnique).toHaveBeenCalledTimes(2)
+      const currentSkuLookupArgs = (
+        tx.sKU.findUnique.mock.calls[0] as [{ where: Record<string, unknown>; select: Record<string, unknown> }]
+      )[0]
+      expect(currentSkuLookupArgs.where).toEqual({ id: 101 })
+      expect('deletedAt' in currentSkuLookupArgs.where).toBe(false)
+      expect(currentSkuLookupArgs.select).toEqual({ productId: true })
+
+      expect(tx.cartItem.update).toHaveBeenCalledWith({
+        where: { id: 10 },
+        data: { skuId: 102, quantity: 2 },
+      })
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+      expect(result).toEqual({ status: 'OK', data: updatedRow })
+    })
+
+    it('returns DIFFERENT_PRODUCT_SKU before OWN_PRODUCT and OUT_OF_STOCK when switching to a SKU of another Product', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 1 }])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        // Different product (60), AND owned by userId (7), AND stock 0 -> must still return DIFFERENT_PRODUCT_SKU first
+        .mockResolvedValueOnce(makeActiveSku({ id: 202, stock: 0, productId: 60, product: { id: 60, createdById: 7 } }))
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 202, quantity: 1 } })
+
+      expect(result).toEqual({ status: 'DIFFERENT_PRODUCT_SKU' })
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+    })
+
+    it('returns NOT_FOUND_PRODUCT before DIFFERENT_PRODUCT_SKU when target SKU belongs to a soft-deleted or unpublished different Product', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      tx.$queryRaw.mockResolvedValue([{ id: 10, skuId: 101, quantity: 1 }])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        .mockResolvedValueOnce(
+          makeActiveSku({ id: 202, stock: 5, productId: 60, product: { id: 60, publishedAt: null } }),
+        )
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 202, quantity: 1 } })
+
+      expect(result).toEqual({ status: 'NOT_FOUND_PRODUCT' })
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+    })
+
+    it('atomically auto-merges into existing target CartItem of the same Product by deleting source row before updating target row', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      const mergedRow = {
+        id: 20,
+        userId: 7,
+        skuId: 102,
+        quantity: 5,
+        createdAt: pastDate,
+        updatedAt: pastDate,
+      }
+      tx.$queryRaw.mockResolvedValue([
+        { id: 10, skuId: 101, quantity: 2 },
+        { id: 20, skuId: 102, quantity: 2 },
+      ])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        .mockResolvedValueOnce(makeActiveSku({ id: 102, stock: 5, productId: 50 }))
+      tx.cartItem.delete.mockResolvedValue({ id: 10 })
+      tx.cartItem.update.mockResolvedValue(mergedRow)
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 102, quantity: 3 } })
+
+      expect(tx.cartItem.delete).toHaveBeenCalledWith({ where: { id: 10 } })
+      expect(tx.cartItem.update).toHaveBeenCalledWith({
+        where: { id: 20 },
+        data: { quantity: 5 },
+      })
+      expect(tx.cartItem.delete.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.cartItem.update.mock.invocationCallOrder[0],
+      )
+      expect(result).toEqual({ status: 'OK', data: mergedRow })
+    })
+
+    it('returns INVALID_QUANTITY without calling delete or update when auto-merge total exceeds stock', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      tx.$queryRaw.mockResolvedValue([
+        { id: 10, skuId: 101, quantity: 2 },
+        { id: 20, skuId: 102, quantity: 2 },
+      ])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        .mockResolvedValueOnce(makeActiveSku({ id: 102, stock: 5, productId: 50 }))
+
+      const repo = new CartRepo(prismaMock)
+      const result = await repo.update({ userId: 7, cartItemId: 10, body: { skuId: 102, quantity: 4 } })
+
+      expect(result).toEqual({ status: 'INVALID_QUANTITY' })
+      expect(tx.cartItem.delete).not.toHaveBeenCalled()
+      expect(tx.cartItem.update).not.toHaveBeenCalled()
+    })
+
+    it('propagates failure when tx.cartItem.update rejects after tx.cartItem.delete so $transaction rolls back completely', async () => {
+      const { prismaMock, tx } = makeUpdateTxHarness()
+      const updateError = new Error('Simulated DB update failure mid-merge')
+      tx.$queryRaw.mockResolvedValue([
+        { id: 10, skuId: 101, quantity: 2 },
+        { id: 20, skuId: 102, quantity: 2 },
+      ])
+      tx.sKU.findUnique
+        .mockResolvedValueOnce({ productId: 50 })
+        .mockResolvedValueOnce(makeActiveSku({ id: 102, stock: 5, productId: 50 }))
+      tx.cartItem.delete.mockResolvedValue({ id: 10 })
+      tx.cartItem.update.mockRejectedValue(updateError)
+
+      const repo = new CartRepo(prismaMock)
+      await expect(repo.update({ userId: 7, cartItemId: 10, body: { skuId: 102, quantity: 3 } })).rejects.toBe(
+        updateError,
+      )
+      expect(tx.cartItem.delete).toHaveBeenCalledWith({ where: { id: 10 } })
+      expect(tx.cartItem.update).toHaveBeenCalledWith({ where: { id: 20 }, data: { quantity: 5 } })
     })
   })
 })

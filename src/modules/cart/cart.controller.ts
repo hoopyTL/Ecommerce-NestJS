@@ -1,7 +1,14 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { CartService } from './cart.service'
-import { AddToCartBodyDTO, CartItemResDTO, GetCartQueryDTO, GetCartResDTO } from './cart.dto'
+import {
+  AddToCartBodyDTO,
+  CartItemResDTO,
+  GetCartItemParamsDTO,
+  GetCartQueryDTO,
+  GetCartResDTO,
+  UpdateCartItemBodyDTO,
+} from './cart.dto'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import { I18nLang } from 'nestjs-i18n'
@@ -32,5 +39,22 @@ export class CartController {
   @ResponseMessage('Cart item added successfully')
   addToCart(@Body() body: AddToCartBodyDTO, @ActiveUser('userId') userId: number) {
     return this.cartService.addToCart({ userId, body })
+  }
+
+  @Put(':cartItemId')
+  @ApiOperation({
+    summary:
+      'Update cart item quantity or switch SKU within the same product (auto-merges if target SKU already exists in cart)',
+    description:
+      'Updates the specified cart item. Switching skuId is restricted to active SKUs of the same product (returns 400 Error.DifferentProductSKU otherwise, while still allowing switches away from a soft-deleted SKU of the same product). If target skuId already exists on another cart item of the same user, both rows are locked in id ASC order, merged atomically (target.quantity + quantity <= sku.stock), the old row is deleted, and the merged target cart item (with target id) is returned.',
+  })
+  @ZodSerializerDto(CartItemResDTO)
+  @ResponseMessage('Cart item updated successfully')
+  updateCartItem(
+    @Param() params: GetCartItemParamsDTO,
+    @Body() body: UpdateCartItemBodyDTO,
+    @ActiveUser('userId') userId: number,
+  ) {
+    return this.cartService.updateCartItem({ userId, cartItemId: params.cartItemId, body })
   }
 }
