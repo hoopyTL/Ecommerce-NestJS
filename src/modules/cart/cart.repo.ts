@@ -1,7 +1,25 @@
 import { Injectable } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { ALL_LANGUAGE_CODE } from 'src/shared/constants/other.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { CartGroupByShopType, GetCartResType } from './cart.model'
+import { AddToCartBodyType, CartGroupByShopType, CartItemType, GetCartResType } from './cart.model'
+
+export const CART_MUTATION_LOCK_NAMESPACE = 1001
+
+export type SKUValidationFailureStatus =
+  'NOT_FOUND_SKU' | 'NOT_FOUND_PRODUCT' | 'DIFFERENT_PRODUCT_SKU' | 'OWN_PRODUCT' | 'OUT_OF_STOCK'
+
+export type UpsertCartItemResult =
+  | { status: 'OK'; data: CartItemType }
+  | { status: Exclude<SKUValidationFailureStatus, 'DIFFERENT_PRODUCT_SKU'> | 'INVALID_QUANTITY' }
+
+export type UpdateCartItemResult =
+  | { status: 'OK'; data: CartItemType }
+  | { status: 'NOT_FOUND_CART_ITEM' | SKUValidationFailureStatus | 'INVALID_QUANTITY' }
+
+type ValidateActiveSKUResult =
+  | { ok: true; sku: { id: number; stock: number; productId: number } }
+  | { ok: false; status: SKUValidationFailureStatus }
 
 export interface CartListParams {
   userId: number
@@ -10,12 +28,55 @@ export interface CartListParams {
   languageId: string
 }
 
+export interface CartCreateParams {
+  userId: number
+  body: AddToCartBodyType
+}
+
 @Injectable()
 export class CartRepo {
   constructor(private readonly prismaService: PrismaService) {}
 
   private buildTranslationWhere(languageId: string) {
     return languageId === ALL_LANGUAGE_CODE ? { deletedAt: null } : { languageId, deletedAt: null }
+  }
+
+  private async acquireUserCartLock(tx: Prisma.TransactionClient, userId: number): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CART_MUTATION_LOCK_NAMESPACE}::int4, ${userId}::int4)`
+  }
+
+  private async validateActiveSKUInTx(
+    tx: Prisma.TransactionClient,
+    params: { skuId: number; userId: number; now: Date; expectedProductId?: number },
+  ): Promise<ValidateActiveSKUResult> {
+    const { skuId, userId, now, expectedProductId } = params
+    const sku = await tx.sKU.findUnique({
+      where: { id: skuId, deletedAt: null },
+      select: {
+        id: true,
+        stock: true,
+        productId: true,
+        product: { select: { id: true, deletedAt: true, publishedAt: true, createdById: true } },
+      },
+    })
+
+    if (!sku) {
+      return { ok: false, status: 'NOT_FOUND_SKU' }
+    }
+    if (sku.product.deletedAt !== null || sku.product.publishedAt === null || sku.product.publishedAt > now) {
+      return { ok: false, status: 'NOT_FOUND_PRODUCT' }
+    }
+    if (expectedProductId !== undefined && sku.product.id !== expectedProductId) {
+      return { ok: false, status: 'DIFFERENT_PRODUCT_SKU' }
+    }
+    if (sku.product.createdById === userId) {
+      return { ok: false, status: 'OWN_PRODUCT' }
+    }
+    if (sku.stock <= 0) {
+      return { ok: false, status: 'OUT_OF_STOCK' }
+    }
+
+    return { ok: true, sku: { id: sku.id, stock: sku.stock, productId: sku.productId } }
   }
 
   async list(params: CartListParams): Promise<GetCartResType> {
@@ -108,5 +169,44 @@ export class CartRepo {
       .filter((group): group is CartGroupByShopType => group !== undefined)
 
     return { data, totalItems, page, limit, totalPages: Math.ceil(totalItems / limit) }
+  }
+
+  async create(params: CartCreateParams): Promise<UpsertCartItemResult> {
+    const {
+      userId,
+      body: { skuId, quantity },
+    } = params
+
+    return this.prismaService.$transaction<UpsertCartItemResult>(async (tx) => {
+      await this.acquireUserCartLock(tx, userId)
+      const now = new Date()
+      const skuValidation = await this.validateActiveSKUInTx(tx, { skuId, userId, now })
+      if (!skuValidation.ok) {
+        if (skuValidation.status === 'DIFFERENT_PRODUCT_SKU') {
+          return { status: 'NOT_FOUND_SKU' }
+        }
+        return { status: skuValidation.status }
+      }
+
+      const existingRows = await tx.$queryRaw<Array<{ id: number; quantity: number }>>`
+        SELECT id, quantity FROM "CartItem" WHERE "userId" = ${userId} AND "skuId" = ${skuId} FOR UPDATE
+      `
+      const existing = existingRows[0]
+      const targetQuantity = (existing?.quantity ?? 0) + quantity
+      if (targetQuantity > skuValidation.sku.stock) {
+        return { status: 'INVALID_QUANTITY' }
+      }
+
+      const cartItem = existing
+        ? await tx.cartItem.update({
+            where: { id: existing.id },
+            data: { quantity: targetQuantity },
+          })
+        : await tx.cartItem.create({
+            data: { userId, skuId, quantity },
+          })
+
+      return { status: 'OK', data: cartItem }
+    })
   }
 }
