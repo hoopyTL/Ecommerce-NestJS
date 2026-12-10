@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
 import {
+  CancelOrderResDTO,
   CreateOrderBodyDTO,
   CreateOrderResDTO,
   GetOrderDetailResDTO,
@@ -45,5 +46,17 @@ export class OrderController {
   @ResponseMessage('Orders created successfully')
   create(@Body() body: CreateOrderBodyDTO, @ActiveUser('userId') userId: number) {
     return this.orderService.create({ userId, body })
+  }
+
+  @Put(':orderId/cancel')
+  @ApiOperation({
+    summary: 'Cancel a pending-payment order and its entire payment session',
+    description:
+      'Option B: cancelling any PENDING_PAYMENT order owned by the buyer atomically cancels all PENDING_PAYMENT orders sharing the same paymentId under a one-way lock (Payment FOR UPDATE -> Orders ORDER BY id ASC FOR UPDATE), transitions Payment.status from PENDING to FAILED, and restores SKU.stock in skuId ASC order.',
+  })
+  @ZodSerializerDto(CancelOrderResDTO)
+  @ResponseMessage('Order cancelled successfully')
+  cancel(@Param() params: GetOrderParamsDTO, @ActiveUser('userId') userId: number) {
+    return this.orderService.cancel({ orderId: params.orderId, userId })
   }
 }

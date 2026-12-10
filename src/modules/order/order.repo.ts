@@ -5,7 +5,13 @@ import { UserStatus } from 'src/shared/constants/auth.constant'
 import { OrderStatus, OrderStatusType } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { CreateOrderBodyType, CreateOrderResType, GetOrderDetailResType, GetOrderListResType } from './order.model'
+import {
+  CancelOrderResType,
+  CreateOrderBodyType,
+  CreateOrderResType,
+  GetOrderDetailResType,
+  GetOrderListResType,
+} from './order.model'
 
 export interface BuyerOrderListParams {
   userId: number
@@ -34,6 +40,28 @@ export type CreateOrderFailureStatus =
   | 'OUT_OF_STOCK'
 
 export type CreateOrderResult = { status: 'OK'; data: CreateOrderResType } | { status: CreateOrderFailureStatus }
+
+export interface BuyerOrderCancelParams {
+  orderId: number
+  userId: number
+}
+
+export type CancelOrderFailureStatus = 'ORDER_NOT_FOUND' | 'CANNOT_CANCEL_ORDER'
+
+export type CancelOrderResult = { status: 'OK'; data: CancelOrderResType } | { status: CancelOrderFailureStatus }
+
+interface LockedOrderRow {
+  id: number
+  userId: number
+  shopId: number | null
+  status: OrderStatusType
+  paymentId: number
+}
+
+interface RestorableSnapshotItem {
+  skuId: number | null
+  quantity: number
+}
 
 class OrderOutOfStockRollbackError extends Error {
   constructor() {
@@ -221,5 +249,95 @@ export class OrderRepo {
       }
       throw error
     }
+  }
+
+  private async restoreSKUStockInTx(
+    tx: Prisma.TransactionClient,
+    items: ReadonlyArray<RestorableSnapshotItem>,
+  ): Promise<void> {
+    const qtyBySkuId = new Map<number, number>()
+    for (const item of items) {
+      if (item.skuId === null) {
+        continue
+      }
+      qtyBySkuId.set(item.skuId, (qtyBySkuId.get(item.skuId) ?? 0) + item.quantity)
+    }
+    const sortedEntries = Array.from(qtyBySkuId.entries()).sort(([a], [b]) => a - b)
+    for (const [skuId, qty] of sortedEntries) {
+      await tx.sKU.updateMany({
+        where: { id: skuId, deletedAt: null },
+        data: { stock: { increment: qty } },
+      })
+    }
+  }
+
+  private async cancelPaymentSessionInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      paymentId: number
+      lockedOrders: ReadonlyArray<LockedOrderRow>
+      actorUserId: number
+    },
+  ): Promise<CancelOrderResType['orders']> {
+    const { paymentId, lockedOrders, actorUserId } = params
+    const pendingOrderIds = lockedOrders
+      .filter((order) => order.status === OrderStatus.PENDING_PAYMENT)
+      .map((order) => order.id)
+    await tx.order.updateMany({
+      where: { id: { in: pendingOrderIds } },
+      data: { status: OrderStatus.CANCELLED, updatedById: actorUserId },
+    })
+    await tx.payment.updateMany({
+      where: { id: paymentId, status: PaymentStatus.PENDING },
+      data: { status: PaymentStatus.FAILED },
+    })
+    const snapshots = await tx.productSKUSnapshot.findMany({
+      where: { orderId: { in: pendingOrderIds } },
+      select: { skuId: true, quantity: true },
+    })
+    await this.restoreSKUStockInTx(tx, snapshots)
+    return tx.order.findMany({
+      where: { id: { in: pendingOrderIds } },
+      include: ORDER_ITEMS_INCLUDE,
+      orderBy: { id: 'asc' },
+    })
+  }
+
+  cancelByBuyer(params: BuyerOrderCancelParams): Promise<CancelOrderResult> {
+    const { orderId, userId } = params
+    return this.prismaService.$transaction<CancelOrderResult>(async (tx) => {
+      // 1. Initial read & ownership
+      const initial = await tx.order.findFirst({
+        where: { id: orderId, userId, deletedAt: null },
+        select: { id: true, paymentId: true },
+      })
+      if (!initial) {
+        return { status: 'ORDER_NOT_FOUND' }
+      }
+      // 2. Lock Payment
+      await tx.$queryRaw`SELECT id, status FROM "Payment" WHERE id = ${initial.paymentId} FOR UPDATE`
+
+      // 3. Lock all orders
+      const lockedOrders = await tx.$queryRaw<
+        LockedOrderRow[]
+      >`SELECT id, "userId", "shopId", status, "paymentId" FROM "Order" WHERE "paymentId" = ${initial.paymentId} AND "deletedAt" IS NULL ORDER BY id ASC FOR UPDATE`
+      const target = lockedOrders.find((order) => order.id === orderId)
+
+      // 4. Re-check after lock
+      if (!target || target.userId !== userId) {
+        return { status: 'ORDER_NOT_FOUND' }
+      }
+      if (target.status !== OrderStatus.PENDING_PAYMENT) {
+        return { status: 'CANNOT_CANCEL_ORDER' }
+      }
+
+      // 5. Cancel full payment session
+      const orders = await this.cancelPaymentSessionInTx(tx, {
+        paymentId: target.paymentId,
+        lockedOrders,
+        actorUserId: userId,
+      })
+      return { status: 'OK', data: { paymentId: target.paymentId, orders } }
+    })
   }
 }

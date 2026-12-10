@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { isForeignKeyConstraintPrismaError, isNotFoundPrismaError } from 'src/shared/helpers'
 import {
+  CannotCancelOrderException,
   CannotOrderOwnProductException,
   NotFoundCartItemException,
   NotFoundProductException,
@@ -11,13 +12,14 @@ import {
   SKUNotBelongToShopException,
 } from './order.error'
 import {
+  CancelOrderResType,
   CreateOrderBodyType,
   CreateOrderResType,
   GetOrderDetailResType,
   GetOrderListQueryType,
   GetOrderListResType,
 } from './order.model'
-import { CreateOrderFailureStatus, OrderRepo } from './order.repo'
+import { CancelOrderFailureStatus, CreateOrderFailureStatus, OrderRepo } from './order.repo'
 
 @Injectable()
 export class OrderService {
@@ -77,5 +79,26 @@ export class OrderService {
       }
       throw error
     }
+  }
+
+  private throwCancelOrderFailure(status: CancelOrderFailureStatus): never {
+    switch (status) {
+      case 'ORDER_NOT_FOUND':
+        throw OrderNotFoundException
+      case 'CANNOT_CANCEL_ORDER':
+        throw CannotCancelOrderException
+      default: {
+        const exhaustiveCheck: never = status
+        throw new Error(`Unhandled cancel order failure status: ${String(exhaustiveCheck)}`)
+      }
+    }
+  }
+
+  async cancel(params: { orderId: number; userId: number }): Promise<CancelOrderResType> {
+    const result = await this.orderRepo.cancelByBuyer(params)
+    if (result.status !== 'OK') {
+      this.throwCancelOrderFailure(result.status)
+    }
+    return result.data
   }
 }

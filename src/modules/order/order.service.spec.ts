@@ -7,6 +7,7 @@ import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import {
+  CannotCancelOrderException,
   CannotOrderOwnProductException,
   NotFoundCartItemException,
   NotFoundProductException,
@@ -26,6 +27,7 @@ describe('OrderService & OrderRepo', () => {
     listByUser: jest.Mock
     findDetailByIdAndUser: jest.Mock
     create: jest.Mock
+    cancelByBuyer: jest.Mock
   }
 
   const fixedDate = new Date('2026-12-10T00:00:00.000Z')
@@ -136,6 +138,7 @@ describe('OrderService & OrderRepo', () => {
       listByUser: jest.fn(),
       findDetailByIdAndUser: jest.fn(),
       create: jest.fn(),
+      cancelByBuyer: jest.fn(),
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -235,6 +238,36 @@ describe('OrderService & OrderRepo', () => {
       const unexpected = new Error('DB connection lost')
       orderRepo.create.mockRejectedValueOnce(unexpected)
       await expect(service.create({ userId: 7, body })).rejects.toBe(unexpected)
+    })
+  })
+
+  describe('OrderService.cancel', () => {
+    it('returns paymentId and all cancelled orders when OrderRepo.cancelByBuyer succeeds', async () => {
+      const expected = {
+        paymentId: 50,
+        orders: [
+          makeOrderWithItems({ id: 101, status: OrderStatus.CANCELLED, updatedById: 7 }),
+          makeOrderWithItems({ id: 102, shopId: 3, status: OrderStatus.CANCELLED, updatedById: 7 }),
+        ],
+      }
+      orderRepo.cancelByBuyer.mockResolvedValue({ status: 'OK', data: expected })
+
+      const result = await service.cancel({ orderId: 101, userId: 7 })
+
+      expect(orderRepo.cancelByBuyer).toHaveBeenCalledWith({ orderId: 101, userId: 7 })
+      expect(result).toEqual(expected)
+    })
+
+    it('throws 404 OrderNotFoundException when OrderRepo.cancelByBuyer returns ORDER_NOT_FOUND', async () => {
+      orderRepo.cancelByBuyer.mockResolvedValue({ status: 'ORDER_NOT_FOUND' })
+
+      await expect(service.cancel({ orderId: 999, userId: 7 })).rejects.toBe(OrderNotFoundException)
+    })
+
+    it('throws 400 CannotCancelOrderException when OrderRepo.cancelByBuyer returns CANNOT_CANCEL_ORDER', async () => {
+      orderRepo.cancelByBuyer.mockResolvedValue({ status: 'CANNOT_CANCEL_ORDER' })
+
+      await expect(service.cancel({ orderId: 101, userId: 7 })).rejects.toBe(CannotCancelOrderException)
     })
   })
 
@@ -661,6 +694,207 @@ describe('OrderService & OrderRepo', () => {
       expect(tx.payment.create).not.toHaveBeenCalled()
       expect(tx.order.create).not.toHaveBeenCalled()
       expect(tx.cartItem.deleteMany).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('OrderRepo.cancelByBuyer', () => {
+    let repo: OrderRepo
+    let tx: {
+      $queryRaw: jest.Mock
+      order: {
+        findFirst: jest.Mock
+        updateMany: jest.Mock
+        findMany: jest.Mock
+      }
+      payment: {
+        updateMany: jest.Mock
+      }
+      productSKUSnapshot: {
+        findMany: jest.Mock
+      }
+      sKU: {
+        updateMany: jest.Mock
+      }
+    }
+    let transactionMock: jest.Mock
+
+    beforeEach(() => {
+      tx = {
+        $queryRaw: jest.fn(),
+        order: {
+          findFirst: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+          findMany: jest.fn(),
+        },
+        payment: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        productSKUSnapshot: {
+          findMany: jest.fn(),
+        },
+        sKU: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      }
+      transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+    })
+
+    it('enforces early ownership check, one-way Payment -> Orders(id ASC) lock, Option B full-session cancel, conditional Payment=FAILED, and aggregated skuId ASC stock restore skipping null skuId', async () => {
+      tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }]).mockResolvedValueOnce([
+        { id: 101, userId: 7, shopId: 2, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 },
+        { id: 102, userId: 7, shopId: 3, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 },
+      ])
+      tx.productSKUSnapshot.findMany.mockResolvedValue([
+        { skuId: 200, quantity: 2 },
+        { skuId: null, quantity: 5 },
+        { skuId: 100, quantity: 1 },
+        { skuId: 200, quantity: 3 },
+      ])
+      const cancelled1 = makeOrderWithItems({ id: 101, shopId: 2, status: OrderStatus.CANCELLED, updatedById: 7 })
+      const cancelled2 = makeOrderWithItems({ id: 102, shopId: 3, status: OrderStatus.CANCELLED, updatedById: 7 })
+      tx.order.findMany.mockResolvedValue([cancelled1, cancelled2])
+
+      const result = await repo.cancelByBuyer({ orderId: 101, userId: 7 })
+
+      expect(tx.order.findFirst).toHaveBeenCalledWith({
+        where: { id: 101, userId: 7, deletedAt: null },
+        select: { id: true, paymentId: true },
+      })
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(2)
+      const [paymentLockSql, paymentLockId] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, number]
+      expect(paymentLockSql.join('')).toContain('"Payment"')
+      expect(paymentLockSql.join('')).toContain('FOR UPDATE')
+      expect(paymentLockId).toBe(50)
+
+      const [ordersLockSql, ordersLockPaymentId] = tx.$queryRaw.mock.calls[1] as [TemplateStringsArray, number]
+      expect(ordersLockSql.join('')).toContain('"Order"')
+      expect(ordersLockSql.join('')).toContain('ORDER BY id ASC FOR UPDATE')
+      expect(ordersLockPaymentId).toBe(50)
+
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: [101, 102] } },
+        data: { status: OrderStatus.CANCELLED, updatedById: 7 },
+      })
+      expect(tx.payment.updateMany).toHaveBeenCalledWith({
+        where: { id: 50, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.FAILED },
+      })
+      expect(tx.productSKUSnapshot.findMany).toHaveBeenCalledWith({
+        where: { orderId: { in: [101, 102] } },
+        select: { skuId: true, quantity: true },
+      })
+
+      expect(tx.sKU.updateMany).toHaveBeenCalledTimes(2)
+      expect(tx.sKU.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { id: 100, deletedAt: null },
+        data: { stock: { increment: 1 } },
+      })
+      expect(tx.sKU.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { id: 200, deletedAt: null },
+        data: { stock: { increment: 5 } },
+      })
+
+      expect(tx.order.findMany).toHaveBeenCalledWith({
+        where: { id: { in: [101, 102] } },
+        include: { items: { orderBy: { id: 'asc' } } },
+        orderBy: { id: 'asc' },
+      })
+      expect(result).toEqual({
+        status: 'OK',
+        data: {
+          paymentId: 50,
+          orders: [cancelled1, cancelled2],
+        },
+      })
+    })
+
+    it('returns ORDER_NOT_FOUND without acquiring Payment FOR UPDATE when early ownership lookup misses', async () => {
+      tx.order.findFirst.mockResolvedValue(null)
+
+      const result = await repo.cancelByBuyer({ orderId: 999, userId: 7 })
+
+      expect(result).toEqual({ status: 'ORDER_NOT_FOUND' })
+      expect(tx.$queryRaw).not.toHaveBeenCalled()
+      expect(tx.order.updateMany).not.toHaveBeenCalled()
+      expect(tx.payment.updateMany).not.toHaveBeenCalled()
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('returns ORDER_NOT_FOUND on post-lock TOCTOU ownership mismatch without mutating state', async () => {
+      tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }])
+        .mockResolvedValueOnce([{ id: 101, userId: 99, shopId: 2, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 }])
+
+      const result = await repo.cancelByBuyer({ orderId: 101, userId: 7 })
+
+      expect(result).toEqual({ status: 'ORDER_NOT_FOUND' })
+      expect(tx.order.updateMany).not.toHaveBeenCalled()
+      expect(tx.payment.updateMany).not.toHaveBeenCalled()
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('returns CANNOT_CANCEL_ORDER without restoring stock when order is already CANCELLED or PENDING_PICKUP (double-cancel / paid guard)', async () => {
+      for (const status of [OrderStatus.CANCELLED, OrderStatus.PENDING_PICKUP]) {
+        tx.order.findFirst.mockResolvedValueOnce({ id: 101, paymentId: 50 })
+        tx.$queryRaw
+          .mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }])
+          .mockResolvedValueOnce([{ id: 101, userId: 7, shopId: 2, status, paymentId: 50 }])
+
+        const result = await repo.cancelByBuyer({ orderId: 101, userId: 7 })
+
+        expect(result).toEqual({ status: 'CANNOT_CANCEL_ORDER' })
+      }
+      expect(tx.order.updateMany).not.toHaveBeenCalled()
+      expect(tx.payment.updateMany).not.toHaveBeenCalled()
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('cancels and restores snapshots only for orders still in PENDING_PAYMENT within the locked payment session', async () => {
+      tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }]).mockResolvedValueOnce([
+        { id: 101, userId: 7, shopId: 2, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 },
+        { id: 102, userId: 7, shopId: 3, status: OrderStatus.CANCELLED, paymentId: 50 },
+      ])
+      tx.productSKUSnapshot.findMany.mockResolvedValue([{ skuId: 100, quantity: 2 }])
+      const cancelled1 = makeOrderWithItems({ id: 101, status: OrderStatus.CANCELLED, updatedById: 7 })
+      tx.order.findMany.mockResolvedValue([cancelled1])
+
+      const result = await repo.cancelByBuyer({ orderId: 101, userId: 7 })
+
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: [101] } },
+        data: { status: OrderStatus.CANCELLED, updatedById: 7 },
+      })
+      expect(tx.productSKUSnapshot.findMany).toHaveBeenCalledWith({
+        where: { orderId: { in: [101] } },
+        select: { skuId: true, quantity: true },
+      })
+      expect(result).toEqual({
+        status: 'OK',
+        data: { paymentId: 50, orders: [cancelled1] },
+      })
+    })
+
+    it('completes session cancel cleanly without calling sKU.updateMany when all snapshots have null skuId', async () => {
+      tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }])
+        .mockResolvedValueOnce([{ id: 101, userId: 7, shopId: 2, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 }])
+      tx.productSKUSnapshot.findMany.mockResolvedValue([{ skuId: null, quantity: 4 }])
+      const cancelled1 = makeOrderWithItems({ id: 101, status: OrderStatus.CANCELLED, updatedById: 7 })
+      tx.order.findMany.mockResolvedValue([cancelled1])
+
+      const result = await repo.cancelByBuyer({ orderId: 101, userId: 7 })
+
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+      expect(result).toEqual({
+        status: 'OK',
+        data: { paymentId: 50, orders: [cancelled1] },
+      })
     })
   })
 })
