@@ -424,6 +424,8 @@ model ProductSKUSnapshot {
   productTranslations Json
 
   createdAt DateTime @default(now())
+
+  @@index([orderId])
 }
 
 model Order {
@@ -453,6 +455,9 @@ model Order {
 
   @@index([deletedAt])
   @@index([status, deletedAt])
+  @@index([userId, deletedAt, status])
+  @@index([shopId, deletedAt, status])
+  @@index([paymentId])
 }
 
 model Payment {
