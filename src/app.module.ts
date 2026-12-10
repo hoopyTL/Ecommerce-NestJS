@@ -1,3 +1,4 @@
+import { OrderModule } from './modules/order/order.module'
 import { Module } from '@nestjs/common'
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
 import { AcceptLanguageResolver, I18nModule, QueryResolver } from 'nestjs-i18n'
@@ -49,6 +50,7 @@ import { CartModule } from './modules/cart/cart.module'
     ProductModule,
     ProductTranslationModule,
     CartModule,
+    OrderModule,
   ],
   controllers: [AppController],
   providers: [
