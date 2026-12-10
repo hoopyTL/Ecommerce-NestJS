@@ -18,10 +18,10 @@ Hệ thống phục vụ 3 vai trò chính (**Admin**, **Seller**, **Client**) v
 - **Catalog nền tảng (`/api/v1/brands`, `/api/v1/brand-translations`, `/api/v1/categories`, `/api/v1/category-translations`)**: Quản lý thương hiệu, cây danh mục 2 cấp và bản dịch đa ngôn ngữ với xóa mềm theo chuỗi trong giao dịch (`$transaction`).
 - **Sản phẩm, Biến thể & Bản dịch (`/api/v1/products`, `/api/v1/manage-product/products`, `/api/v1/product-translations`)**: Storefront công khai hỗ trợ tìm kiếm đa ngôn ngữ, lọc theo thương hiệu/danh mục/khoảng giá/gian hàng và sắp xếp (`createdAt`, `price`, `sale`); khu vực quản trị RBAC xác minh quyền sở hữu gian hàng trực tiếp từ DB, đối chiếu tổ hợp `variants` <-> `SKU`, khóa dòng `FOR UPDATE` cùng đồng bộ 3 nhánh bảo toàn `sku.id`, xóa mềm theo chuỗi 3 bước trong `$transaction` và CRUD bản dịch sản phẩm đa ngôn ngữ.
 - **Giỏ hàng đa gian hàng (`/api/v1/cart`)**: 4 endpoint bảo vệ bởi Dynamic RBAC (`CART`), phân trang 2 bước gom nhóm theo Shop (`MAX_CART_PAGE`, cắt PII 2 lớp, hỗ trợ `?lang=`), khóa đồng thời thống nhất `pg_advisory_xact_lock` theo `userId` cho cả thêm/sửa/xóa, chống tự mua sản phẩm của chính gian hàng mình, ràng buộc đổi SKU cùng `Product` kèm Auto-Merge nguyên tử (`ORDER BY id ASC FOR UPDATE`) và xóa chọn lọc hàng loạt an toàn BOLA.
+- **Đơn hàng đa gian hàng & Quản lý vận hành (`/api/v1/orders`, `/api/v1/manage-orders`)**: 7 endpoint bảo vệ bởi Dynamic RBAC (`ORDERS`: 4, `MANAGE-ORDERS`: 3) kèm 4 B-tree index tối ưu truy vấn; Checkout đa gian hàng nguyên tử trong `$transaction` (dùng chung khóa `pg_advisory_xact_lock` theo `userId` với giỏ hàng, trừ `SKU.stock` tuần tự theo `skuId ASC` chống oversell/deadlock và rollback toàn phần khi thiếu hàng, đóng băng `ProductSKUSnapshot` bất biến, dedupe `_OrderToProduct` và xóa chọn lọc `CartItem`), hủy phiên `PENDING_PAYMENT` đồng bộ (`Payment = FAILED` + hoàn kho theo khóa 1 chiều `Payment -> Orders ASC`), cùng API quản trị cho Seller/Admin xác minh quyền `ADMIN` trực tiếp từ DB, chống lộ tồn tại đơn hàng (`404` kể cả khi `shopId = null`) và khóa chặt ma trận chuyển trạng thái (`PENDING_PICKUP -> PENDING_DELIVERY -> DELIVERED -> RETURNED`, hủy đơn lẻ `PENDING_PICKUP` giữ nguyên `Payment = SUCCESS`).
 
 ### Dự kiến triển khai tiếp theo
 
-- **Đơn hàng đa gian hàng**: tách `Order` theo từng `Shop`, trừ tồn kho nguyên tử và đóng băng `ProductSKUSnapshot`.
 - **Thanh toán QR Code Online**: `Payment`, đối soát webhook giao dịch ngân hàng (`PaymentTransaction`).
 - **Đánh giá, Giao tiếp Realtime & Tác vụ định kỳ**: `Review`, `ReviewMedia`, chat/thông báo qua WebSocket (`Message`, `Websocket`) và Cron Job dọn token/OTP hết hạn.
 
@@ -73,6 +73,7 @@ Ecommerce-API-NestJS/
 │       ├── category-translation/
 │       ├── languages/
 │       ├── media/
+│       ├── order/
 │       ├── permissions/
 │       ├── product/
 │       ├── product-translation/
@@ -148,7 +149,7 @@ npm run prisma:migrate
 # 4. System Seed: tạo role mặc định (ADMIN, CLIENT, SELLER), tài khoản Admin và ngôn ngữ (en, vi)
 npm run prisma:seed
 
-# 5. Đồng bộ 47 quyền RBAC từ các controller vào bảng Permission và gán cho ADMIN
+# 5. Đồng bộ 54 quyền RBAC từ các controller vào bảng Permission và gán cho ADMIN
 npm run permissions:sync
 
 # 6. (Tùy chọn - chỉ môi trường local/dev) Seed dữ liệu Catalog mẫu (Users, 9 quyền SELLER, Brands, Categories 2 cấp, Products & SKUs)
