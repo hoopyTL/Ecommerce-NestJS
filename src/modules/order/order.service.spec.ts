@@ -1,9 +1,23 @@
+import { HttpException } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { Test, TestingModule } from '@nestjs/testing'
+import { CART_MUTATION_LOCK_NAMESPACE } from 'src/modules/cart/cart.repo'
+import { UserStatus } from 'src/shared/constants/auth.constant'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { OrderNotFoundException } from './order.error'
-import { OrderRepo } from './order.repo'
+import {
+  CannotOrderOwnProductException,
+  NotFoundCartItemException,
+  NotFoundProductException,
+  NotFoundSKUException,
+  OrderNotFoundException,
+  OutOfStockSKUException,
+  ShopNotAvailableException,
+  SKUNotBelongToShopException,
+} from './order.error'
+import { CreateOrderBodyType } from './order.model'
+import { CreateOrderFailureStatus, OrderRepo } from './order.repo'
 import { OrderService } from './order.service'
 
 describe('OrderService & OrderRepo', () => {
@@ -11,19 +25,24 @@ describe('OrderService & OrderRepo', () => {
   let orderRepo: {
     listByUser: jest.Mock
     findDetailByIdAndUser: jest.Mock
+    create: jest.Mock
   }
 
   const fixedDate = new Date('2026-12-10T00:00:00.000Z')
+  const pastDate = new Date('2026-12-01T00:00:00.000Z')
+  const futureDate = new Date('2099-01-01T00:00:00.000Z')
+
+  const validReceiver = {
+    name: 'Nguyen Van A',
+    phone: '0901234567',
+    address: '123 Nguyen Trai, District 1, HCMC',
+  }
 
   const makeOrderWithItems = (overrides: Record<string, unknown> = {}) => ({
     id: 100,
     userId: 7,
     status: OrderStatus.PENDING_PAYMENT,
-    receiver: {
-      name: 'Nguyen Van A',
-      phone: '0901234567',
-      address: '123 Nguyen Trai, District 1, HCMC',
-    },
+    receiver: validReceiver,
     shopId: 2,
     paymentId: 50,
     createdById: 7,
@@ -57,10 +76,66 @@ describe('OrderService & OrderRepo', () => {
     ...overrides,
   })
 
+  const makeCheckoutCartItem = (params: {
+    id: number
+    skuId: number
+    quantity: number
+    productId: number
+    shopId: number
+    skuDeletedAt?: Date | null
+    productDeletedAt?: Date | null
+    publishedAt?: Date | null
+    shopDeletedAt?: Date | null
+    shopStatus?: string
+    price?: number
+    skuValue?: string
+  }) => ({
+    id: params.id,
+    userId: 7,
+    skuId: params.skuId,
+    quantity: params.quantity,
+    sku: {
+      id: params.skuId,
+      value: params.skuValue ?? `SKU-${params.skuId}`,
+      price: params.price ?? 100_000,
+      stock: 10,
+      image: `https://cdn.example.com/sku-${params.skuId}.png`,
+      productId: params.productId,
+      deletedAt: params.skuDeletedAt ?? null,
+      product: {
+        id: params.productId,
+        name: `Product ${params.productId}`,
+        deletedAt: params.productDeletedAt ?? null,
+        publishedAt: params.publishedAt === undefined ? pastDate : params.publishedAt,
+        createdById: params.shopId,
+        createdBy: {
+          id: params.shopId,
+          deletedAt: params.shopDeletedAt ?? null,
+          status: params.shopStatus ?? UserStatus.ACTIVE,
+        },
+        productTranslations: [
+          {
+            id: params.productId * 10 + 1,
+            name: `Ten SP ${params.productId}`,
+            description: `Mo ta ${params.productId}`,
+            languageId: 'vi',
+          },
+        ],
+      },
+    },
+  })
+
+  const makePrismaKnownError = (code: string) =>
+    new Prisma.PrismaClientKnownRequestError(`Prisma error ${code}`, {
+      code,
+      clientVersion: '6.19.3',
+    })
+
   beforeEach(async () => {
     orderRepo = {
       listByUser: jest.fn(),
       findDetailByIdAndUser: jest.fn(),
+      create: jest.fn(),
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -120,6 +195,46 @@ describe('OrderService & OrderRepo', () => {
       orderRepo.findDetailByIdAndUser.mockResolvedValue(null)
 
       await expect(service.getDetail({ orderId: 999, userId: 7 })).rejects.toBe(OrderNotFoundException)
+    })
+  })
+
+  describe('OrderService.create', () => {
+    const body: CreateOrderBodyType = [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }]
+
+    it('returns paymentId and created orders when OrderRepo.create succeeds', async () => {
+      const expected = { paymentId: 50, orders: [makeOrderWithItems()] }
+      orderRepo.create.mockResolvedValue({ status: 'OK', data: expected })
+
+      const result = await service.create({ userId: 7, body })
+
+      expect(orderRepo.create).toHaveBeenCalledWith({ userId: 7, body })
+      expect(result).toEqual(expected)
+    })
+
+    it.each<[CreateOrderFailureStatus, HttpException]>([
+      ['NOT_FOUND_CART_ITEM', NotFoundCartItemException],
+      ['NOT_FOUND_SKU', NotFoundSKUException],
+      ['NOT_FOUND_PRODUCT', NotFoundProductException],
+      ['CANNOT_ORDER_OWN_PRODUCT', CannotOrderOwnProductException],
+      ['SKU_NOT_BELONG_TO_SHOP', SKUNotBelongToShopException],
+      ['SHOP_NOT_AVAILABLE', ShopNotAvailableException],
+      ['OUT_OF_STOCK', OutOfStockSKUException],
+    ])('maps failure status %s to the matching domain exception', async (status, expectedException) => {
+      orderRepo.create.mockResolvedValue({ status })
+
+      await expect(service.create({ userId: 7, body })).rejects.toBe(expectedException)
+    })
+
+    it('maps defensive Prisma P2003/P2025 errors and rethrows unexpected infrastructure errors', async () => {
+      orderRepo.create.mockRejectedValueOnce(makePrismaKnownError('P2003'))
+      await expect(service.create({ userId: 7, body })).rejects.toBe(NotFoundSKUException)
+
+      orderRepo.create.mockRejectedValueOnce(makePrismaKnownError('P2025'))
+      await expect(service.create({ userId: 7, body })).rejects.toBe(NotFoundCartItemException)
+
+      const unexpected = new Error('DB connection lost')
+      orderRepo.create.mockRejectedValueOnce(unexpected)
+      await expect(service.create({ userId: 7, body })).rejects.toBe(unexpected)
     })
   })
 
@@ -267,6 +382,285 @@ describe('OrderService & OrderRepo', () => {
       const result = await repo.findDetailByIdAndUser({ orderId: 999, userId: 7 })
 
       expect(result).toBeNull()
+    })
+  })
+
+  describe('OrderRepo.create', () => {
+    let repo: OrderRepo
+    let tx: {
+      $executeRaw: jest.Mock
+      cartItem: {
+        findMany: jest.Mock
+        deleteMany: jest.Mock
+      }
+      sKU: {
+        updateMany: jest.Mock
+      }
+      payment: {
+        create: jest.Mock
+      }
+      order: {
+        create: jest.Mock
+      }
+    }
+    let transactionMock: jest.Mock
+
+    beforeEach(() => {
+      tx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        cartItem: {
+          findMany: jest.fn(),
+          deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
+        },
+        sKU: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        payment: {
+          create: jest.fn().mockResolvedValue({ id: 50, status: PaymentStatus.PENDING }),
+        },
+        order: {
+          create: jest.fn(),
+        },
+      }
+      transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+    })
+
+    it('locks cart namespace 1001, decrements SKUs in skuId ASC order, freezes 4-field translations, dedupes _OrderToProduct, and deletes selected cart items', async () => {
+      const body: CreateOrderBodyType = [
+        { shopId: 2, receiver: validReceiver, cartItemIds: [11, 12] },
+        { shopId: 3, receiver: validReceiver, cartItemIds: [13] },
+      ]
+      const itemA1 = makeCheckoutCartItem({ id: 11, skuId: 200, quantity: 2, productId: 50, shopId: 2, price: 250_000 })
+      const itemA2 = makeCheckoutCartItem({ id: 12, skuId: 100, quantity: 1, productId: 50, shopId: 2, price: 260_000 })
+      const itemB1 = makeCheckoutCartItem({ id: 13, skuId: 150, quantity: 3, productId: 60, shopId: 3, price: 99_000 })
+      tx.cartItem.findMany.mockResolvedValue([itemA1, itemA2, itemB1])
+
+      const order1 = makeOrderWithItems({ id: 101, shopId: 2, paymentId: 50 })
+      const order2 = makeOrderWithItems({ id: 102, shopId: 3, paymentId: 50 })
+      tx.order.create.mockResolvedValueOnce(order1).mockResolvedValueOnce(order2)
+
+      const result = await repo.create({ userId: 7, body })
+
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+      const [lockSql, lockNs, lockUserId] = tx.$executeRaw.mock.calls[0] as [TemplateStringsArray, number, number]
+      expect(lockSql.join('')).toContain('pg_advisory_xact_lock')
+      expect(lockNs).toBe(CART_MUTATION_LOCK_NAMESPACE)
+      expect(lockUserId).toBe(7)
+
+      expect(tx.sKU.updateMany).toHaveBeenCalledTimes(3)
+      const decrementedSkuIds = tx.sKU.updateMany.mock.calls.map(
+        (call: [{ where: { id: number } }]) => call[0].where.id,
+      )
+      expect(decrementedSkuIds).toEqual([100, 150, 200])
+      expect(tx.sKU.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { id: 100, deletedAt: null, stock: { gte: 1 } },
+        data: { stock: { decrement: 1 } },
+      })
+      expect(tx.sKU.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { id: 150, deletedAt: null, stock: { gte: 3 } },
+        data: { stock: { decrement: 3 } },
+      })
+      expect(tx.sKU.updateMany).toHaveBeenNthCalledWith(3, {
+        where: { id: 200, deletedAt: null, stock: { gte: 2 } },
+        data: { stock: { decrement: 2 } },
+      })
+
+      expect(tx.payment.create).toHaveBeenCalledWith({
+        data: { status: PaymentStatus.PENDING },
+      })
+
+      expect(tx.order.create).toHaveBeenCalledTimes(2)
+      expect(tx.order.create).toHaveBeenNthCalledWith(1, {
+        data: {
+          userId: 7,
+          shopId: 2,
+          paymentId: 50,
+          status: OrderStatus.PENDING_PAYMENT,
+          receiver: validReceiver,
+          createdById: 7,
+          items: {
+            create: [
+              {
+                productName: 'Product 50',
+                skuPrice: 250_000,
+                image: 'https://cdn.example.com/sku-200.png',
+                skuValue: 'SKU-200',
+                skuId: 200,
+                quantity: 2,
+                productId: 50,
+                productTranslations: itemA1.sku.product.productTranslations,
+              },
+              {
+                productName: 'Product 50',
+                skuPrice: 260_000,
+                image: 'https://cdn.example.com/sku-100.png',
+                skuValue: 'SKU-100',
+                skuId: 100,
+                quantity: 1,
+                productId: 50,
+                productTranslations: itemA2.sku.product.productTranslations,
+              },
+            ],
+          },
+          products: {
+            connect: [{ id: 50 }],
+          },
+        },
+        include: {
+          items: { orderBy: { id: 'asc' } },
+        },
+      })
+
+      expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: [11, 12, 13] }, userId: 7 },
+      })
+
+      expect(result).toEqual({
+        status: 'OK',
+        data: {
+          paymentId: 50,
+          orders: [order1, order2],
+        },
+      })
+    })
+
+    it('returns NOT_FOUND_CART_ITEM when any cartItemId is missing or belongs to another buyer', async () => {
+      tx.cartItem.findMany.mockResolvedValue([])
+
+      const result = await repo.create({
+        userId: 7,
+        body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+      })
+
+      expect(result).toEqual({ status: 'NOT_FOUND_CART_ITEM' })
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+      expect(tx.payment.create).not.toHaveBeenCalled()
+    })
+
+    it('returns NOT_FOUND_SKU when SKU is soft-deleted', async () => {
+      tx.cartItem.findMany.mockResolvedValue([
+        makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 2, skuDeletedAt: fixedDate }),
+      ])
+
+      const result = await repo.create({
+        userId: 7,
+        body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+      })
+
+      expect(result).toEqual({ status: 'NOT_FOUND_SKU' })
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('returns NOT_FOUND_PRODUCT for soft-deleted, draft (publishedAt=null), or future-scheduled products', async () => {
+      const variants = [
+        { productDeletedAt: fixedDate, publishedAt: pastDate },
+        { productDeletedAt: null, publishedAt: null },
+        { productDeletedAt: null, publishedAt: futureDate },
+      ]
+
+      for (const variant of variants) {
+        tx.cartItem.findMany.mockResolvedValueOnce([
+          makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 2, ...variant }),
+        ])
+        const result = await repo.create({
+          userId: 7,
+          body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+        })
+        expect(result).toEqual({ status: 'NOT_FOUND_PRODUCT' })
+      }
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('returns CANNOT_ORDER_OWN_PRODUCT when buyer targets own shop or own product', async () => {
+      tx.cartItem.findMany.mockResolvedValueOnce([
+        makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 7 }),
+      ])
+      const ownShop = await repo.create({
+        userId: 7,
+        body: [{ shopId: 7, receiver: validReceiver, cartItemIds: [11] }],
+      })
+      expect(ownShop).toEqual({ status: 'CANNOT_ORDER_OWN_PRODUCT' })
+
+      tx.cartItem.findMany.mockResolvedValueOnce([
+        makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 7 }),
+      ])
+      const ownProduct = await repo.create({
+        userId: 7,
+        body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+      })
+      expect(ownProduct).toEqual({ status: 'CANNOT_ORDER_OWN_PRODUCT' })
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('checks SKU_NOT_BELONG_TO_SHOP BEFORE SHOP_NOT_AVAILABLE to prevent Shop Status Oracle', async () => {
+      tx.cartItem.findMany.mockResolvedValue([
+        makeCheckoutCartItem({
+          id: 11,
+          skuId: 100,
+          quantity: 1,
+          productId: 50,
+          shopId: 99,
+          shopStatus: UserStatus.BLOCKED,
+        }),
+      ])
+
+      const result = await repo.create({
+        userId: 7,
+        body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+      })
+
+      expect(result).toEqual({ status: 'SKU_NOT_BELONG_TO_SHOP' })
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('returns SHOP_NOT_AVAILABLE when shop account is BLOCKED, INACTIVE, or soft-deleted', async () => {
+      const variants = [
+        { shopStatus: UserStatus.BLOCKED, shopDeletedAt: null },
+        { shopStatus: UserStatus.INACTIVE, shopDeletedAt: null },
+        { shopStatus: UserStatus.ACTIVE, shopDeletedAt: fixedDate },
+      ]
+
+      for (const variant of variants) {
+        tx.cartItem.findMany.mockResolvedValueOnce([
+          makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 2, ...variant }),
+        ])
+        const result = await repo.create({
+          userId: 7,
+          body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }],
+        })
+        expect(result).toEqual({ status: 'SHOP_NOT_AVAILABLE' })
+      }
+      expect(tx.sKU.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('throws inside $transaction callback to force PostgreSQL ROLLBACK when a subsequent SKU fails atomic stock decrement', async () => {
+      let callbackRejected = false
+      transactionMock.mockImplementationOnce(async (cb: (client: typeof tx) => Promise<unknown>) => {
+        try {
+          return await cb(tx)
+        } catch (error) {
+          callbackRejected = true
+          throw error
+        }
+      })
+
+      tx.cartItem.findMany.mockResolvedValue([
+        makeCheckoutCartItem({ id: 11, skuId: 100, quantity: 1, productId: 50, shopId: 2 }),
+        makeCheckoutCartItem({ id: 12, skuId: 200, quantity: 5, productId: 50, shopId: 2 }),
+      ])
+      tx.sKU.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+
+      const result = await repo.create({
+        userId: 7,
+        body: [{ shopId: 2, receiver: validReceiver, cartItemIds: [11, 12] }],
+      })
+
+      expect(callbackRejected).toBe(true)
+      expect(result).toEqual({ status: 'OUT_OF_STOCK' })
+      expect(tx.payment.create).not.toHaveBeenCalled()
+      expect(tx.order.create).not.toHaveBeenCalled()
+      expect(tx.cartItem.deleteMany).not.toHaveBeenCalled()
     })
   })
 })

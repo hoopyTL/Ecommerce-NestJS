@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common'
-import { OrderStatusType } from 'src/shared/constants/order.constant'
+import { Prisma } from '@prisma/client'
+import { CART_MUTATION_LOCK_NAMESPACE } from 'src/modules/cart/cart.repo'
+import { UserStatus } from 'src/shared/constants/auth.constant'
+import { OrderStatus, OrderStatusType } from 'src/shared/constants/order.constant'
+import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
-import { GetOrderDetailResType, GetOrderListResType } from './order.model'
+import { CreateOrderBodyType, CreateOrderResType, GetOrderDetailResType, GetOrderListResType } from './order.model'
 
 export interface BuyerOrderListParams {
   userId: number
@@ -15,6 +19,28 @@ export interface BuyerOrderDetailParams {
   userId: number
 }
 
+export interface OrderCreateParams {
+  userId: number
+  body: CreateOrderBodyType
+}
+
+export type CreateOrderFailureStatus =
+  | 'NOT_FOUND_CART_ITEM'
+  | 'NOT_FOUND_SKU'
+  | 'NOT_FOUND_PRODUCT'
+  | 'CANNOT_ORDER_OWN_PRODUCT'
+  | 'SKU_NOT_BELONG_TO_SHOP'
+  | 'SHOP_NOT_AVAILABLE'
+  | 'OUT_OF_STOCK'
+
+export type CreateOrderResult = { status: 'OK'; data: CreateOrderResType } | { status: CreateOrderFailureStatus }
+
+class OrderOutOfStockRollbackError extends Error {
+  constructor() {
+    super('ORDER_OUT_OF_STOCK_ROLLBACK')
+  }
+}
+
 const ORDER_ITEMS_INCLUDE = { items: { orderBy: { id: 'asc' as const } } }
 const ORDER_DETAIL_INCLUDE = {
   ...ORDER_ITEMS_INCLUDE,
@@ -24,6 +50,10 @@ const ORDER_DETAIL_INCLUDE = {
 @Injectable()
 export class OrderRepo {
   constructor(private readonly prismaService: PrismaService) {}
+
+  private async acquireUserCartLock(tx: Prisma.TransactionClient, userId: number): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CART_MUTATION_LOCK_NAMESPACE}::int4, ${userId}::int4)`
+  }
 
   async listByUser(params: BuyerOrderListParams): Promise<GetOrderListResType> {
     const { userId, page, limit, status } = params
@@ -53,5 +83,143 @@ export class OrderRepo {
       where: { id: orderId, userId, deletedAt: null },
       include: ORDER_DETAIL_INCLUDE,
     })
+  }
+
+  async create(params: OrderCreateParams): Promise<CreateOrderResult> {
+    try {
+      return await this.prismaService.$transaction<CreateOrderResult>(async (tx) => {
+        const { body, userId } = params
+        await this.acquireUserCartLock(tx, userId)
+        const now = new Date()
+        const allCartItemIds = body.flatMap((group) => group.cartItemIds)
+        const cartItems = await tx.cartItem.findMany({
+          where: { id: { in: allCartItemIds }, userId },
+          include: {
+            sku: {
+              include: {
+                product: {
+                  include: {
+                    createdBy: { select: { id: true, deletedAt: true, status: true } },
+                    productTranslations: {
+                      where: { deletedAt: null },
+                      select: { id: true, name: true, description: true, languageId: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        })
+
+        if (cartItems.length !== allCartItemIds.length) {
+          return { status: 'NOT_FOUND_CART_ITEM' }
+        }
+
+        if (body.some((group) => group.shopId === userId)) {
+          return { status: 'CANNOT_ORDER_OWN_PRODUCT' }
+        }
+
+        const cartItemMap = new Map(cartItems.map((item) => [item.id, item]))
+        for (const group of body) {
+          for (const cartItemId of group.cartItemIds) {
+            const item = cartItemMap.get(cartItemId)
+            if (!item) {
+              return { status: 'NOT_FOUND_CART_ITEM' }
+            }
+            const { sku } = item
+            const { product } = sku
+            if (sku.deletedAt !== null) {
+              return { status: 'NOT_FOUND_SKU' }
+            }
+            if (product.deletedAt !== null || product.publishedAt === null || product.publishedAt > now) {
+              return { status: 'NOT_FOUND_PRODUCT' }
+            }
+            if (product.createdById === userId) {
+              return { status: 'CANNOT_ORDER_OWN_PRODUCT' }
+            }
+            if (product.createdById !== group.shopId) {
+              return { status: 'SKU_NOT_BELONG_TO_SHOP' }
+            }
+            if (product.createdBy.deletedAt !== null || product.createdBy.status !== UserStatus.ACTIVE) {
+              return { status: 'SHOP_NOT_AVAILABLE' }
+            }
+          }
+        }
+
+        const sortedCartItems = [...cartItems].sort((a, b) => a.skuId - b.skuId)
+
+        for (const item of sortedCartItems) {
+          const updated = await tx.sKU.updateMany({
+            where: { id: item.skuId, deletedAt: null, stock: { gte: item.quantity } },
+            data: { stock: { decrement: item.quantity } },
+          })
+          if (updated.count === 0) {
+            throw new OrderOutOfStockRollbackError()
+          }
+        }
+
+        const payment = await tx.payment.create({
+          data: { status: PaymentStatus.PENDING },
+        })
+
+        const orders: CreateOrderResType['orders'] = []
+        for (const group of body) {
+          const groupItems: typeof cartItems = []
+          for (const cartItemId of group.cartItemIds) {
+            const item = cartItemMap.get(cartItemId)
+            if (!item) {
+              return { status: 'NOT_FOUND_CART_ITEM' }
+            }
+            groupItems.push(item)
+          }
+
+          const uniqueProductIds = Array.from(new Set(groupItems.map((item) => item.sku.productId)))
+          const order = await tx.order.create({
+            data: {
+              userId,
+              shopId: group.shopId,
+              paymentId: payment.id,
+              status: OrderStatus.PENDING_PAYMENT,
+              receiver: group.receiver,
+              createdById: userId,
+              items: {
+                create: groupItems.map((item) => ({
+                  productName: item.sku.product.name,
+                  skuPrice: item.sku.price,
+                  image: item.sku.image,
+                  skuValue: item.sku.value,
+                  skuId: item.skuId,
+                  quantity: item.quantity,
+                  productId: item.sku.productId,
+                  productTranslations: item.sku.product.productTranslations,
+                })),
+              },
+              products: {
+                connect: uniqueProductIds.map((id) => ({ id })),
+              },
+            },
+            include: ORDER_ITEMS_INCLUDE,
+          })
+          orders.push(order)
+        }
+
+        await tx.cartItem.deleteMany({
+          where: { id: { in: allCartItemIds }, userId },
+        })
+
+        return {
+          status: 'OK',
+          data: {
+            paymentId: payment.id,
+            orders,
+          },
+        }
+      })
+    } catch (error) {
+      if (error instanceof OrderOutOfStockRollbackError) {
+        return { status: 'OUT_OF_STOCK' }
+      }
+      throw error
+    }
   }
 }
