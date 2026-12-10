@@ -11,7 +11,17 @@ import {
   CreateOrderResType,
   GetOrderDetailResType,
   GetOrderListResType,
+  UpdateOrderStatusResType,
 } from './order.model'
+
+const ALLOWED_MANAGE_TRANSITIONS: Record<OrderStatusType, ReadonlyArray<OrderStatusType>> = {
+  [OrderStatus.PENDING_PAYMENT]: [OrderStatus.CANCELLED],
+  [OrderStatus.PENDING_PICKUP]: [OrderStatus.PENDING_DELIVERY, OrderStatus.CANCELLED],
+  [OrderStatus.PENDING_DELIVERY]: [OrderStatus.DELIVERED],
+  [OrderStatus.DELIVERED]: [OrderStatus.RETURNED],
+  [OrderStatus.CANCELLED]: [],
+  [OrderStatus.RETURNED]: [],
+}
 
 export interface BuyerOrderListParams {
   userId: number
@@ -49,6 +59,31 @@ export interface BuyerOrderCancelParams {
 export type CancelOrderFailureStatus = 'ORDER_NOT_FOUND' | 'CANNOT_CANCEL_ORDER'
 
 export type CancelOrderResult = { status: 'OK'; data: CancelOrderResType } | { status: CancelOrderFailureStatus }
+
+export interface ManageOrderListParams {
+  page: number
+  limit: number
+  status?: OrderStatusType
+  shopId?: number
+  userId?: number
+}
+
+export interface ManageOrderDetailParams {
+  orderId: number
+}
+
+export interface ManageOrderUpdateStatusParams {
+  orderId: number
+  targetStatus: OrderStatusType
+  actorUserId: number
+  isAdmin: boolean
+}
+
+export type UpdateOrderStatusFailureStatus =
+  'ORDER_NOT_FOUND' | 'INVALID_STATUS_TRANSITION' | 'FORBIDDEN_PENDING_PAYMENT_CANCEL'
+
+export type UpdateOrderStatusResult =
+  { status: 'OK'; data: UpdateOrderStatusResType } | { status: UpdateOrderStatusFailureStatus }
 
 interface LockedOrderRow {
   id: number
@@ -338,6 +373,111 @@ export class OrderRepo {
         actorUserId: userId,
       })
       return { status: 'OK', data: { paymentId: target.paymentId, orders } }
+    })
+  }
+
+  async listForManage(params: ManageOrderListParams): Promise<GetOrderListResType> {
+    const { page, limit, status, shopId, userId } = params
+    const where: Prisma.OrderWhereInput = { deletedAt: null }
+    if (status !== undefined) where.status = status
+    if (shopId !== undefined) where.shopId = shopId
+    if (userId !== undefined) where.userId = userId
+    const [totalItems, data] = await Promise.all([
+      this.prismaService.order.count({ where }),
+      this.prismaService.order.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: ORDER_ITEMS_INCLUDE,
+      }),
+    ])
+    return {
+      data,
+      totalItems,
+      page,
+      limit,
+      totalPages: Math.ceil(totalItems / limit),
+    }
+  }
+
+  findDetailByIdForManage(params: ManageOrderDetailParams): Promise<GetOrderDetailResType | null> {
+    const { orderId } = params
+    return this.prismaService.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      include: ORDER_DETAIL_INCLUDE,
+    })
+  }
+
+  updateStatus(params: ManageOrderUpdateStatusParams): Promise<UpdateOrderStatusResult> {
+    const { orderId, targetStatus, actorUserId, isAdmin } = params
+    return this.prismaService.$transaction<UpdateOrderStatusResult>(async (tx) => {
+      // 1. Cancel order
+      if (targetStatus === OrderStatus.CANCELLED) {
+        const initial = await tx.order.findFirst({
+          where: { id: orderId, deletedAt: null, ...(isAdmin ? {} : { shopId: actorUserId }) },
+          select: { id: true, paymentId: true },
+        })
+        if (!initial) {
+          return { status: 'ORDER_NOT_FOUND' }
+        }
+
+        await tx.$queryRaw`SELECT id, status FROM "Payment" WHERE id = ${initial.paymentId} FOR UPDATE`
+        const lockedOrders = await tx.$queryRaw<
+          LockedOrderRow[]
+        >`SELECT id, "userId", "shopId", status, "paymentId" FROM "Order" WHERE "paymentId" = ${initial.paymentId} AND "deletedAt" IS NULL ORDER BY id ASC FOR UPDATE`
+        const target = lockedOrders.find((order) => order.id === orderId)
+
+        if (!target || (!isAdmin && (target.shopId === null || target.shopId !== actorUserId))) {
+          return { status: 'ORDER_NOT_FOUND' }
+        }
+        if (!ALLOWED_MANAGE_TRANSITIONS[target.status].includes(targetStatus)) {
+          return { status: 'INVALID_STATUS_TRANSITION' }
+        }
+        if (target.status === OrderStatus.PENDING_PAYMENT && !isAdmin) {
+          return { status: 'FORBIDDEN_PENDING_PAYMENT_CANCEL' }
+        }
+
+        if (target.status === OrderStatus.PENDING_PAYMENT) {
+          const cancelledOrders = await this.cancelPaymentSessionInTx(tx, {
+            paymentId: target.paymentId,
+            lockedOrders,
+            actorUserId,
+          })
+          const targetOrder = cancelledOrders.find((order) => order.id === orderId)
+          if (!targetOrder) {
+            return { status: 'ORDER_NOT_FOUND' }
+          }
+          return { status: 'OK', data: targetOrder }
+        }
+
+        const updated = await tx.order.update({
+          where: { id: orderId },
+          data: { status: OrderStatus.CANCELLED, updatedById: actorUserId },
+          include: ORDER_ITEMS_INCLUDE,
+        })
+        await this.restoreSKUStockInTx(tx, updated.items)
+        return { status: 'OK', data: updated }
+      }
+
+      // Non-cancel cases
+      const [target] = await tx.$queryRaw<
+        LockedOrderRow[]
+      >`SELECT id, "userId", "shopId", status, "paymentId" FROM "Order" WHERE id = ${orderId} AND "deletedAt" IS NULL FOR UPDATE`
+
+      if (!target || (!isAdmin && (target.shopId === null || target.shopId !== actorUserId))) {
+        return { status: 'ORDER_NOT_FOUND' }
+      }
+      if (!ALLOWED_MANAGE_TRANSITIONS[target.status].includes(targetStatus)) {
+        return { status: 'INVALID_STATUS_TRANSITION' }
+      }
+
+      const updated = await tx.order.update({
+        where: { id: orderId },
+        data: { status: targetStatus, updatedById: actorUserId },
+        include: ORDER_ITEMS_INCLUDE,
+      })
+      return { status: 'OK', data: updated }
     })
   }
 }

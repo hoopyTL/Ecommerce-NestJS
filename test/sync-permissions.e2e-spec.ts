@@ -52,7 +52,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     await prismaService.$disconnect()
   })
 
-  it('collects the 47 protected routes from AppModule controllers with uppercase modules', async () => {
+  it('collects the 54 protected routes from AppModule controllers with uppercase modules', async () => {
     const app = await NestFactory.createApplicationContext(PermissionSyncCliModule, {
       logger: false,
     })
@@ -62,7 +62,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       const metadataScanner = app.get(MetadataScanner)
       const routes = collectProtectedRoutes(discoveryService, metadataScanner, 'api/v1')
 
-      expect(routes).toHaveLength(47)
+      expect(routes).toHaveLength(54)
       expect(routes).toEqual(
         expect.arrayContaining([
           { method: HTTPMethod.POST, path: '/api/v1/brands', module: 'BRANDS' },
@@ -112,11 +112,18 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
           { method: HTTPMethod.POST, path: '/api/v1/languages', module: 'LANGUAGES' },
           { method: HTTPMethod.PUT, path: '/api/v1/languages/:languageId', module: 'LANGUAGES' },
           { method: HTTPMethod.DELETE, path: '/api/v1/languages/:languageId', module: 'LANGUAGES' },
+          { method: HTTPMethod.GET, path: '/api/v1/manage-orders', module: 'MANAGE-ORDERS' },
+          { method: HTTPMethod.GET, path: '/api/v1/manage-orders/:orderId', module: 'MANAGE-ORDERS' },
+          { method: HTTPMethod.PATCH, path: '/api/v1/manage-orders/:orderId/status', module: 'MANAGE-ORDERS' },
           { method: HTTPMethod.GET, path: '/api/v1/manage-product/products', module: 'MANAGE-PRODUCT' },
           { method: HTTPMethod.GET, path: '/api/v1/manage-product/products/:productId', module: 'MANAGE-PRODUCT' },
           { method: HTTPMethod.POST, path: '/api/v1/manage-product/products', module: 'MANAGE-PRODUCT' },
           { method: HTTPMethod.PUT, path: '/api/v1/manage-product/products/:productId', module: 'MANAGE-PRODUCT' },
           { method: HTTPMethod.DELETE, path: '/api/v1/manage-product/products/:productId', module: 'MANAGE-PRODUCT' },
+          { method: HTTPMethod.GET, path: '/api/v1/orders', module: 'ORDERS' },
+          { method: HTTPMethod.GET, path: '/api/v1/orders/:orderId', module: 'ORDERS' },
+          { method: HTTPMethod.POST, path: '/api/v1/orders', module: 'ORDERS' },
+          { method: HTTPMethod.PUT, path: '/api/v1/orders/:orderId/cancel', module: 'ORDERS' },
           { method: HTTPMethod.GET, path: '/api/v1/permissions', module: 'PERMISSIONS' },
           { method: HTTPMethod.GET, path: '/api/v1/permissions/:permissionId', module: 'PERMISSIONS' },
           { method: HTTPMethod.POST, path: '/api/v1/permissions', module: 'PERMISSIONS' },
