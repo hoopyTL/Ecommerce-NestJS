@@ -466,6 +466,8 @@ model Payment {
   status    PaymentStatus
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
+
+  @@index([status, createdAt])
 }
 
 model Websocket {
@@ -509,6 +511,7 @@ model ReviewMedia {
 model PaymentTransaction {
   id                 Int      @id @default(autoincrement())
   gateway            String   @db.VarChar(100)
+  externalId         String?  @db.VarChar(100)
   transactionDate    DateTime @default(now())
   accountNumber      String?  @db.VarChar(100)
   subAccount         String?  @db.VarChar(250)
@@ -521,6 +524,8 @@ model PaymentTransaction {
   body               String?  @db.Text
 
   createdAt DateTime @default(now())
+
+  @@index([referenceNumber])
 }
 
 model Message {
