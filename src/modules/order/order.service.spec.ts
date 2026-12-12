@@ -5,6 +5,7 @@ import { CART_MUTATION_LOCK_NAMESPACE } from 'src/modules/cart/cart.repo'
 import { UserStatus } from 'src/shared/constants/auth.constant'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
+import { SharedPaymentRepository } from 'src/shared/repositories/shared-payment.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import {
   CannotCancelOrderException,
@@ -289,7 +290,8 @@ describe('OrderService & OrderRepo', () => {
           findFirst: jest.fn(),
         },
       }
-      repo = new OrderRepo(prismaService as unknown as PrismaService)
+      const prisma = prismaService as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('queries active buyer orders without status filter using deterministic ordering and ascending snapshot items', async () => {
@@ -375,7 +377,8 @@ describe('OrderService & OrderRepo', () => {
           findFirst: jest.fn(),
         },
       }
-      repo = new OrderRepo(prismaService as unknown as PrismaService)
+      const prisma = prismaService as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('loads active buyer order detail with ascending items and payment summary only (no Product/SKU JOIN)', async () => {
@@ -456,7 +459,8 @@ describe('OrderService & OrderRepo', () => {
         },
       }
       transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+      const prisma = { $transaction: transactionMock } as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('locks cart namespace 1001, decrements SKUs in skuId ASC order, freezes 4-field translations, dedupes _OrderToProduct, and deletes selected cart items', async () => {
@@ -737,7 +741,8 @@ describe('OrderService & OrderRepo', () => {
         },
       }
       transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+      const prisma = { $transaction: transactionMock } as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('enforces early ownership check, one-way Payment -> Orders(id ASC) lock, Option B full-session cancel, conditional Payment=FAILED, and aggregated skuId ASC stock restore skipping null skuId', async () => {

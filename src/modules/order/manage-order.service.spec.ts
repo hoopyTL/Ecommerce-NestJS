@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { ForbiddenAccessException } from 'src/shared/error'
+import { SharedPaymentRepository } from 'src/shared/repositories/shared-payment.repo'
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
@@ -330,7 +331,8 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
         },
         $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
       }
-      repo = new OrderRepo(prismaService as unknown as PrismaService)
+      const prisma = prismaService as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('listForManage builds optional shopId/userId/status filters with deterministic ordering and ascending snapshot items', async () => {
@@ -562,7 +564,7 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
         where: { id: 200, deletedAt: null },
         data: { stock: { increment: 2 } },
       })
-      expect(result).toEqual({ status: 'OK', data: cancelled101 })
+      expect(result).toEqual({ status: 'OK', data: cancelled101, cancelledPaymentSession: true })
     })
 
     it('cancels ONLY target order and restores its stock in skuId ASC without touching Payment when SELLER transitions PENDING_PICKUP -> CANCELLED', async () => {
