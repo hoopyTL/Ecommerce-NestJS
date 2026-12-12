@@ -24,6 +24,7 @@ import { CategoryTranslationModule } from './modules/category-translation/catego
 import { ProductModule } from './modules/product/product.module'
 import { ProductTranslationModule } from './modules/product-translation/product-translation.module'
 import { CartModule } from './modules/cart/cart.module'
+import { PaymentModule } from './modules/payment/payment.module'
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { CartModule } from './modules/cart/cart.module'
     ProductTranslationModule,
     CartModule,
     OrderModule,
+    PaymentModule,
   ],
   controllers: [AppController],
   providers: [
