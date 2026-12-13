@@ -233,4 +233,38 @@ export class PaymentRepo {
       throw error
     }
   }
+
+  async findExpiredPendingPaymentIds(expireMs: number, batchSize = 100, now?: Date): Promise<number[]> {
+    // Deterministic testing
+    if (now !== undefined) {
+      const cutoffDate = new Date(now.getTime() - expireMs)
+
+      const rows = await this.prismaService.payment.findMany({
+        where: {
+          status: PaymentStatus.PENDING,
+          createdAt: {
+            lte: cutoffDate,
+          },
+        },
+        select: {
+          id: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: batchSize,
+      })
+
+      return rows.map((row) => row.id)
+    }
+
+    // Production: PostgreSQL clock
+    const rows = await this.prismaService.$queryRaw<{ id: number }[]>`
+      SELECT id
+      FROM "Payment"
+      WHERE status = 'PENDING'::"PaymentStatus"
+        AND "createdAt" <= (NOW() AT TIME ZONE 'UTC') - (${expireMs} * INTERVAL '1 millisecond')
+      ORDER BY "createdAt" ASC, id ASC
+      LIMIT ${batchSize}
+    `
+    return rows.map((row) => row.id)
+  }
 }

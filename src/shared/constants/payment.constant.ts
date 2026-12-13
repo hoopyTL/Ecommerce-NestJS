@@ -6,6 +6,9 @@ export const PaymentStatus = {
 
 export type PaymentStatusType = (typeof PaymentStatus)[keyof typeof PaymentStatus]
 
+export const PAYMENT_QUEUE_NAME = 'payment'
+export const CANCEL_PAYMENT_JOB_NAME = 'cancel-payment'
+
 export const WebhookPaymentStatus = {
   PROCESSED: 'PROCESSED',
   ALREADY_PROCESSED: 'ALREADY_PROCESSED',
@@ -18,6 +21,10 @@ export const WebhookPaymentStatus = {
 } as const
 
 export type WebhookPaymentStatusType = (typeof WebhookPaymentStatus)[keyof typeof WebhookPaymentStatus]
+
+export const generateCancelPaymentJobId = (paymentId: number): string => {
+  return `paymentId-${paymentId}`
+}
 
 export const getPaymentExpiresAt = (createdAt: Date, expireMs: number): Date => {
   return new Date(createdAt.getTime() + expireMs)

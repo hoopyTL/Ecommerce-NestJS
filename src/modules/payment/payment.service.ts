@@ -8,6 +8,8 @@ import { PaymentNotFoundException } from './payment.error'
 import { calculateExpectedPaymentAmount } from './payment.helper'
 import { GetPaymentDetailResType, WebhookPaymentBodyType, WebhookPaymentResType } from './payment.model'
 import { PaymentRepo } from './payment.repo'
+import { PaymentProducer } from './payment.producer'
+import { CancelExpiredPaymentResult, SharedPaymentRepository } from 'src/shared/repositories/shared-payment.repo'
 
 const WEBHOOK_MESSAGES: Record<WebhookPaymentStatusType, string> = {
   PROCESSED: 'Payment processed successfully',
@@ -20,12 +22,20 @@ const WEBHOOK_MESSAGES: Record<WebhookPaymentStatusType, string> = {
   PAYMENT_EXPIRED: 'Payment has expired',
 }
 
+export type SweepExpiredPaymentsResult = {
+  scannedCount: number
+  cancelledCount: number
+  skippedCount: number
+}
+
 @Injectable()
 export class PaymentService {
   private readonly logger = new Logger(PaymentService.name)
 
   constructor(
     private readonly paymentRepo: PaymentRepo,
+    private readonly paymentProducer: PaymentProducer,
+    private readonly sharedPaymentRepo: SharedPaymentRepository,
     private readonly sharedUserRepository: SharedUserRepository,
     private readonly sharedRoleRepository: SharedRoleRepository,
   ) {}
@@ -89,6 +99,11 @@ export class PaymentService {
       expireMs: envConfig.PAYMENT_EXPIRE_MS,
     })
 
+    // Post-commit cleanup
+    if (result.status === 'PROCESSED' || result.status === 'PAYMENT_EXPIRED') {
+      await this.paymentProducer.removeCancelPaymentJob(result.paymentId)
+    }
+
     switch (result.status) {
       case 'INVALID_PAYMENT_CODE':
         this.logger.warn(`Invalid payment code, externalId=${body.id}`)
@@ -127,13 +142,50 @@ export class PaymentService {
       }
     }
 
-    // F4: Remove delayed job after commit.
     // Slice 6: Push-as-Hint notification.
 
     return {
       success: true,
       status: result.status,
       message: WEBHOOK_MESSAGES[result.status],
+    }
+  }
+
+  async cancelExpiredPayment(paymentId: number, now?: Date): Promise<CancelExpiredPaymentResult> {
+    return this.sharedPaymentRepo.cancelExpiredPayment(paymentId, {
+      expireMs: envConfig.PAYMENT_EXPIRE_MS,
+      now,
+    })
+  }
+
+  async cancelExpiredPayments(now?: Date, batchSize = 100): Promise<SweepExpiredPaymentsResult> {
+    const expireMs = envConfig.PAYMENT_EXPIRE_MS
+
+    // 1. Find expired payment candidates
+    const paymentIds = await this.paymentRepo.findExpiredPendingPaymentIds(expireMs, batchSize, now)
+
+    let cancelledCount = 0
+    let skippedCount = 0
+
+    // 2. Safely process each candidate
+    for (const paymentId of paymentIds) {
+      const result = await this.sharedPaymentRepo.cancelExpiredPayment(paymentId, {
+        expireMs,
+        now,
+      })
+
+      if (result.status === 'CANCELLED') {
+        cancelledCount++
+      } else {
+        skippedCount++
+      }
+    }
+
+    // 3. Return execution summary
+    return {
+      scannedCount: paymentIds.length,
+      cancelledCount,
+      skippedCount,
     }
   }
 }

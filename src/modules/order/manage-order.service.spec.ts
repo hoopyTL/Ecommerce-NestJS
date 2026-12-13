@@ -1,4 +1,7 @@
+import { Logger } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { Queue } from 'bullmq'
+import { CancelPaymentJobPayload, PaymentProducer } from 'src/modules/payment/payment.producer'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
 import { ForbiddenAccessException } from 'src/shared/error'
@@ -16,6 +19,10 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
     listForManage: jest.Mock
     findDetailByIdForManage: jest.Mock
     updateStatus: jest.Mock
+  }
+  let paymentProducer: {
+    addCancelPaymentJob: jest.Mock
+    removeCancelPaymentJob: jest.Mock
   }
   let sharedUserRepository: {
     findUnique: jest.Mock
@@ -87,6 +94,10 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
       findDetailByIdForManage: jest.fn(),
       updateStatus: jest.fn(),
     }
+    paymentProducer = {
+      addCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+      removeCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+    }
     sharedUserRepository = {
       findUnique: jest.fn(),
     }
@@ -98,6 +109,7 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
       providers: [
         ManageOrderService,
         { provide: OrderRepo, useValue: orderRepo },
+        { provide: PaymentProducer, useValue: paymentProducer },
         { provide: SharedUserRepository, useValue: sharedUserRepository },
         { provide: SharedRoleRepository, useValue: sharedRoleRepository },
       ],
@@ -244,7 +256,70 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
         actorUserId: ADMIN_USER_ID,
         isAdmin: true,
       })
+      expect(paymentProducer.removeCancelPaymentJob).not.toHaveBeenCalled()
+      expect(paymentProducer.addCancelPaymentJob).not.toHaveBeenCalled()
       expect(result).toEqual(updated)
+    })
+
+    it('removes delayed payment cancel job ONLY when Admin cancels a PENDING_PAYMENT session (cancelledPaymentSession === true)', async () => {
+      sharedUserRepository.findUnique.mockResolvedValue({ id: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID })
+      const cancelled = makeOrderWithItems({ status: OrderStatus.CANCELLED, paymentId: 88, updatedById: ADMIN_USER_ID })
+      orderRepo.updateStatus.mockResolvedValue({ status: 'OK', data: cancelled, cancelledPaymentSession: true })
+
+      const result = await service.updateStatus({
+        orderId: 101,
+        status: OrderStatus.CANCELLED,
+        actorUserId: ADMIN_USER_ID,
+      })
+
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledTimes(1)
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledWith(88)
+      expect(paymentProducer.addCancelPaymentJob).not.toHaveBeenCalled()
+      expect(result).toEqual(cancelled)
+    })
+
+    it('does NOT call removeCancelPaymentJob when cancelling a PENDING_PICKUP order (cancelledPaymentSession is falsy)', async () => {
+      sharedUserRepository.findUnique.mockResolvedValue({ id: SELLER_A_ID, roleId: SELLER_ROLE_ID })
+      const cancelled = makeOrderWithItems({ status: OrderStatus.CANCELLED, paymentId: 88, updatedById: SELLER_A_ID })
+      orderRepo.updateStatus.mockResolvedValue({ status: 'OK', data: cancelled })
+
+      await service.updateStatus({
+        orderId: 101,
+        status: OrderStatus.CANCELLED,
+        actorUserId: SELLER_A_ID,
+      })
+
+      expect(paymentProducer.removeCancelPaymentJob).not.toHaveBeenCalled()
+    })
+
+    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during Admin PENDING_PAYMENT cancel', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const failingQueue = {
+        remove: jest.fn().mockRejectedValue(new Error('Redis down')),
+      } as unknown as Queue<CancelPaymentJobPayload>
+      const realProducer = new PaymentProducer(failingQueue)
+      const serviceWithRealProducer = new ManageOrderService(
+        orderRepo as unknown as OrderRepo,
+        realProducer,
+        sharedUserRepository as unknown as SharedUserRepository,
+        sharedRoleRepository as unknown as SharedRoleRepository,
+      )
+      sharedUserRepository.findUnique.mockResolvedValue({ id: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID })
+      const cancelled = makeOrderWithItems({ status: OrderStatus.CANCELLED, paymentId: 88, updatedById: ADMIN_USER_ID })
+      orderRepo.updateStatus.mockResolvedValue({ status: 'OK', data: cancelled, cancelledPaymentSession: true })
+
+      try {
+        await expect(
+          serviceWithRealProducer.updateStatus({
+            orderId: 101,
+            status: OrderStatus.CANCELLED,
+            actorUserId: ADMIN_USER_ID,
+          }),
+        ).resolves.toEqual(cancelled)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
 
     it('maps ORDER_NOT_FOUND to 404 OrderNotFoundException', async () => {

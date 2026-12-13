@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { Prisma } from '@prisma/client'
+import { Queue } from 'bullmq'
 import { envConfig } from 'src/shared/config/env.config'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus, WebhookPaymentStatus } from 'src/shared/constants/payment.constant'
@@ -11,6 +12,7 @@ import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import { PaymentNotFoundException } from './payment.error'
 import { WebhookPaymentBodyType } from './payment.model'
+import { CancelPaymentJobPayload, PaymentProducer } from './payment.producer'
 import { PaymentDetailRow, PaymentRepo, ProcessWebhookResult } from './payment.repo'
 import { PaymentService } from './payment.service'
 
@@ -154,6 +156,8 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
         providers: [
           PaymentService,
           { provide: PaymentRepo, useValue: paymentRepo },
+          { provide: PaymentProducer, useValue: { addCancelPaymentJob: jest.fn(), removeCancelPaymentJob: jest.fn() } },
+          { provide: SharedPaymentRepository, useValue: { cancelExpiredPayment: jest.fn() } },
           { provide: SharedUserRepository, useValue: sharedUserRepository },
           { provide: SharedRoleRepository, useValue: sharedRoleRepository },
         ],
@@ -616,11 +620,19 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
     })
   })
 
-  describe('PaymentService.receiver (F3)', () => {
+  describe('PaymentService.receiver (F3 + F4 Dual-Write)', () => {
     let service: PaymentService
     let paymentRepo: {
       findDetailById: jest.Mock
       processWebhook: jest.Mock
+      findExpiredPendingPaymentIds: jest.Mock
+    }
+    let paymentProducer: {
+      addCancelPaymentJob: jest.Mock
+      removeCancelPaymentJob: jest.Mock
+    }
+    let sharedPaymentRepo: {
+      cancelExpiredPayment: jest.Mock
     }
     let warnSpy: jest.SpyInstance
 
@@ -646,12 +658,22 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
       paymentRepo = {
         findDetailById: jest.fn(),
         processWebhook: jest.fn(),
+        findExpiredPendingPaymentIds: jest.fn(),
+      }
+      paymentProducer = {
+        addCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+        removeCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+      }
+      sharedPaymentRepo = {
+        cancelExpiredPayment: jest.fn(),
       }
 
       const module: TestingModule = await Test.createTestingModule({
         providers: [
           PaymentService,
           { provide: PaymentRepo, useValue: paymentRepo },
+          { provide: PaymentProducer, useValue: paymentProducer },
+          { provide: SharedPaymentRepository, useValue: sharedPaymentRepo },
           { provide: SharedUserRepository, useValue: { findUnique: jest.fn() } },
           { provide: SharedRoleRepository, useValue: { getAdminRoleId: jest.fn() } },
         ],
@@ -665,7 +687,7 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
       warnSpy.mockRestore()
     })
 
-    it('forwards rawBody and dynamic envConfig to PaymentRepo.processWebhook and returns Always-ACK { success: true, status: PROCESSED } without warn log', async () => {
+    it('forwards rawBody and dynamic envConfig to PaymentRepo.processWebhook, removes delayed job post-commit, and returns Always-ACK { success: true, status: PROCESSED } without warn log', async () => {
       envConfig.PAYMENT_CODE_PREFIX = 'ORD'
       envConfig.PAYMENT_EXPIRE_MS = 120_000
       paymentRepo.processWebhook.mockResolvedValueOnce({
@@ -683,6 +705,8 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
         prefix: 'ORD',
         expireMs: 120_000,
       })
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledTimes(1)
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledWith(105)
       expect(response).toEqual({
         success: true,
         status: WebhookPaymentStatus.PROCESSED,
@@ -691,31 +715,77 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
-    it('maps all 7 non-PROCESSED statuses to Always-ACK { success: true, status, message } and logs warn', async () => {
-      const cases: Array<{ repoResult: ProcessWebhookResult; expectedStatus: string }> = [
-        { repoResult: { status: 'ALREADY_PROCESSED' }, expectedStatus: WebhookPaymentStatus.ALREADY_PROCESSED },
-        { repoResult: { status: 'IGNORED_OUTGOING' }, expectedStatus: WebhookPaymentStatus.IGNORED_OUTGOING },
-        { repoResult: { status: 'INVALID_PAYMENT_CODE' }, expectedStatus: WebhookPaymentStatus.INVALID_PAYMENT_CODE },
+    it('still returns Always-ACK 200 OK PROCESSED (Strategy C best-effort) when Redis fails during removeCancelPaymentJob', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const failingQueue = {
+        remove: jest.fn().mockRejectedValue(new Error('Redis down')),
+      } as unknown as Queue<CancelPaymentJobPayload>
+      const realProducer = new PaymentProducer(failingQueue)
+      const serviceWithRealProducer = new PaymentService(
+        paymentRepo as unknown as PaymentRepo,
+        realProducer,
+        sharedPaymentRepo as unknown as SharedPaymentRepository,
+        { findUnique: jest.fn() } as unknown as SharedUserRepository,
+        { getAdminRoleId: jest.fn() } as unknown as SharedRoleRepository,
+      )
+      paymentRepo.processWebhook.mockResolvedValueOnce({
+        status: 'PROCESSED',
+        paymentId: 105,
+        buyerUserId: BUYER_1_ID,
+      })
+
+      try {
+        const response = await serviceWithRealProducer.receiver(baseBody)
+        expect(response.success).toBe(true)
+        expect(response.status).toBe(WebhookPaymentStatus.PROCESSED)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        errorSpy.mockRestore()
+      }
+    })
+
+    it('maps all 7 non-PROCESSED statuses to Always-ACK { success: true, status, message }, logs warn, and removes delayed job ONLY for PAYMENT_EXPIRED', async () => {
+      const cases: Array<{ repoResult: ProcessWebhookResult; expectedStatus: string; shouldRemoveJob: boolean }> = [
+        {
+          repoResult: { status: 'ALREADY_PROCESSED' },
+          expectedStatus: WebhookPaymentStatus.ALREADY_PROCESSED,
+          shouldRemoveJob: false,
+        },
+        {
+          repoResult: { status: 'IGNORED_OUTGOING' },
+          expectedStatus: WebhookPaymentStatus.IGNORED_OUTGOING,
+          shouldRemoveJob: false,
+        },
+        {
+          repoResult: { status: 'INVALID_PAYMENT_CODE' },
+          expectedStatus: WebhookPaymentStatus.INVALID_PAYMENT_CODE,
+          shouldRemoveJob: false,
+        },
         {
           repoResult: { status: 'PAYMENT_NOT_FOUND', paymentId: 999 },
           expectedStatus: WebhookPaymentStatus.PAYMENT_NOT_FOUND,
+          shouldRemoveJob: false,
         },
         {
           repoResult: { status: 'PAYMENT_ALREADY_PROCESSED', paymentId: 105, currentStatus: PaymentStatus.SUCCESS },
           expectedStatus: WebhookPaymentStatus.PAYMENT_ALREADY_PROCESSED,
+          shouldRemoveJob: false,
         },
         {
           repoResult: { status: 'PRICE_NOT_MATCH', paymentId: 105, expectedTotal: 675_000, receivedAmount: 100_000 },
           expectedStatus: WebhookPaymentStatus.PRICE_NOT_MATCH,
+          shouldRemoveJob: false,
         },
         {
           repoResult: { status: 'PAYMENT_EXPIRED', paymentId: 105, cancelledOrderIds: [10, 11] },
           expectedStatus: WebhookPaymentStatus.PAYMENT_EXPIRED,
+          shouldRemoveJob: true,
         },
       ]
 
-      for (const { repoResult, expectedStatus } of cases) {
+      for (const { repoResult, expectedStatus, shouldRemoveJob } of cases) {
         warnSpy.mockClear()
+        paymentProducer.removeCancelPaymentJob.mockClear()
         paymentRepo.processWebhook.mockResolvedValueOnce(repoResult)
 
         const response = await service.receiver(baseBody)
@@ -725,7 +795,139 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
         expect(typeof response.message).toBe('string')
         expect(response.message.length).toBeGreaterThan(0)
         expect(warnSpy).toHaveBeenCalledTimes(1)
+
+        if (shouldRemoveJob) {
+          expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledTimes(1)
+          expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledWith(105)
+        } else {
+          expect(paymentProducer.removeCancelPaymentJob).not.toHaveBeenCalled()
+        }
       }
+    })
+  })
+
+  describe('Sweeper: PaymentRepo.findExpiredPendingPaymentIds & PaymentService.cancelExpiredPayments (F4)', () => {
+    it('queries PostgreSQL NOW() via $queryRaw when now is undefined (production clock)', async () => {
+      const queryRawMock = jest.fn().mockResolvedValue([{ id: 11 }, { id: 12 }])
+      const findManyMock = jest.fn()
+      const prisma = {
+        $queryRaw: queryRawMock,
+        payment: { findMany: findManyMock },
+      } as unknown as PrismaService
+      const repo = new PaymentRepo(prisma, new SharedPaymentRepository(prisma))
+
+      const ids = await repo.findExpiredPendingPaymentIds(86_400_000, 50)
+
+      expect(ids).toEqual([11, 12])
+      expect(queryRawMock).toHaveBeenCalledTimes(1)
+      expect(findManyMock).not.toHaveBeenCalled()
+    })
+
+    it('uses deterministic cutoffDate = now - expireMs with lte (matching >= expiresAt boundary) when now is provided', async () => {
+      const findManyMock = jest.fn().mockResolvedValue([{ id: 21 }])
+      const queryRawMock = jest.fn()
+      const prisma = {
+        $queryRaw: queryRawMock,
+        payment: { findMany: findManyMock },
+      } as unknown as PrismaService
+      const repo = new PaymentRepo(prisma, new SharedPaymentRepository(prisma))
+
+      const now = new Date('2026-12-12T00:00:00.000Z')
+      const ids = await repo.findExpiredPendingPaymentIds(86_400_000, 100, now)
+
+      expect(ids).toEqual([21])
+      expect(queryRawMock).not.toHaveBeenCalled()
+      expect(findManyMock).toHaveBeenCalledWith({
+        where: {
+          status: PaymentStatus.PENDING,
+          createdAt: {
+            lte: new Date('2026-12-11T00:00:00.000Z'),
+          },
+        },
+        select: { id: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 100,
+      })
+    })
+
+    it('cancelExpiredPayment reads envConfig.PAYMENT_EXPIRE_MS dynamically and delegates to SharedPaymentRepository', async () => {
+      envConfig.PAYMENT_EXPIRE_MS = 60_000
+      const sharedPaymentRepo = {
+        cancelExpiredPayment: jest.fn().mockResolvedValue({
+          status: 'CANCELLED',
+          paymentId: 105,
+          cancelledOrderIds: [10],
+        }),
+      }
+      const service = new PaymentService(
+        { findExpiredPendingPaymentIds: jest.fn() } as unknown as PaymentRepo,
+        { addCancelPaymentJob: jest.fn(), removeCancelPaymentJob: jest.fn() } as unknown as PaymentProducer,
+        sharedPaymentRepo as unknown as SharedPaymentRepository,
+        { findUnique: jest.fn() } as unknown as SharedUserRepository,
+        { getAdminRoleId: jest.fn() } as unknown as SharedRoleRepository,
+      )
+
+      const result = await service.cancelExpiredPayment(105)
+
+      expect(sharedPaymentRepo.cancelExpiredPayment).toHaveBeenCalledWith(105, {
+        expireMs: 60_000,
+        now: undefined,
+      })
+      expect(result).toEqual({
+        status: 'CANCELLED',
+        paymentId: 105,
+        cancelledOrderIds: [10],
+      })
+    })
+
+    it('cancelExpiredPayments does not fabricate Node.js new Date() when now is omitted and aggregates CANCELLED vs NOT_EXPIRED/SKIPPED counts', async () => {
+      envConfig.PAYMENT_EXPIRE_MS = 30_000
+      const paymentRepo = {
+        findExpiredPendingPaymentIds: jest.fn().mockResolvedValue([101, 102, 103]),
+      }
+      const sharedPaymentRepo = {
+        cancelExpiredPayment: jest
+          .fn()
+          // Exact expiresAt boundary -> CANCELLED
+          .mockResolvedValueOnce({ status: 'CANCELLED', paymentId: 101, cancelledOrderIds: [1] })
+          // Boundary expiresAt - 1ms -> NOT_EXPIRED (counted as skipped)
+          .mockResolvedValueOnce({
+            status: 'NOT_EXPIRED',
+            paymentId: 102,
+            expiresAt: new Date('2026-12-11T00:00:30.000Z'),
+            remainingMs: 1,
+          })
+          // Already closed -> SKIPPED
+          .mockResolvedValueOnce({ status: 'SKIPPED', reason: 'NOT_PENDING' }),
+      }
+      const service = new PaymentService(
+        paymentRepo as unknown as PaymentRepo,
+        { addCancelPaymentJob: jest.fn(), removeCancelPaymentJob: jest.fn() } as unknown as PaymentProducer,
+        sharedPaymentRepo as unknown as SharedPaymentRepository,
+        { findUnique: jest.fn() } as unknown as SharedUserRepository,
+        { getAdminRoleId: jest.fn() } as unknown as SharedRoleRepository,
+      )
+
+      const summary = await service.cancelExpiredPayments(undefined, 50)
+
+      expect(paymentRepo.findExpiredPendingPaymentIds).toHaveBeenCalledWith(30_000, 50, undefined)
+      expect(sharedPaymentRepo.cancelExpiredPayment).toHaveBeenNthCalledWith(1, 101, {
+        expireMs: 30_000,
+        now: undefined,
+      })
+      expect(sharedPaymentRepo.cancelExpiredPayment).toHaveBeenNthCalledWith(2, 102, {
+        expireMs: 30_000,
+        now: undefined,
+      })
+      expect(sharedPaymentRepo.cancelExpiredPayment).toHaveBeenNthCalledWith(3, 103, {
+        expireMs: 30_000,
+        now: undefined,
+      })
+      expect(summary).toEqual({
+        scannedCount: 3,
+        cancelledCount: 1,
+        skippedCount: 2,
+      })
     })
   })
 })

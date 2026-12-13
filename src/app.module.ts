@@ -25,7 +25,9 @@ import { ProductModule } from './modules/product/product.module'
 import { ProductTranslationModule } from './modules/product-translation/product-translation.module'
 import { CartModule } from './modules/cart/cart.module'
 import { PaymentModule } from './modules/payment/payment.module'
-
+import { BullModule } from '@nestjs/bullmq'
+import { envConfig } from './shared/config/env.config'
+import { parseRedisConnectionOptions } from './shared/config/redis.config'
 @Module({
   imports: [
     I18nModule.forRoot({
@@ -53,6 +55,13 @@ import { PaymentModule } from './modules/payment/payment.module'
     CartModule,
     OrderModule,
     PaymentModule,
+    ...(envConfig.REDIS_URL
+      ? [
+          BullModule.forRoot({
+            connection: parseRedisConnectionOptions(envConfig.REDIS_URL),
+          }),
+        ]
+      : []),
   ],
   controllers: [AppController],
   providers: [
