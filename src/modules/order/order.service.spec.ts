@@ -1,10 +1,13 @@
-import { HttpException } from '@nestjs/common'
+import { HttpException, Logger } from '@nestjs/common'
+import { Queue } from 'bullmq'
 import { Prisma } from '@prisma/client'
 import { Test, TestingModule } from '@nestjs/testing'
 import { CART_MUTATION_LOCK_NAMESPACE } from 'src/modules/cart/cart.repo'
+import { CancelPaymentJobPayload, PaymentProducer } from 'src/modules/payment/payment.producer'
 import { UserStatus } from 'src/shared/constants/auth.constant'
 import { OrderStatus } from 'src/shared/constants/order.constant'
 import { PaymentStatus } from 'src/shared/constants/payment.constant'
+import { SharedPaymentRepository } from 'src/shared/repositories/shared-payment.repo'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import {
   CannotCancelOrderException,
@@ -28,6 +31,10 @@ describe('OrderService & OrderRepo', () => {
     findDetailByIdAndUser: jest.Mock
     create: jest.Mock
     cancelByBuyer: jest.Mock
+  }
+  let paymentProducer: {
+    addCancelPaymentJob: jest.Mock
+    removeCancelPaymentJob: jest.Mock
   }
 
   const fixedDate = new Date('2026-12-10T00:00:00.000Z')
@@ -140,6 +147,10 @@ describe('OrderService & OrderRepo', () => {
       create: jest.fn(),
       cancelByBuyer: jest.fn(),
     }
+    paymentProducer = {
+      addCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+      removeCancelPaymentJob: jest.fn().mockResolvedValue(undefined),
+    }
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -147,6 +158,10 @@ describe('OrderService & OrderRepo', () => {
         {
           provide: OrderRepo,
           useValue: orderRepo,
+        },
+        {
+          provide: PaymentProducer,
+          useValue: paymentProducer,
         },
       ],
     }).compile()
@@ -204,14 +219,34 @@ describe('OrderService & OrderRepo', () => {
   describe('OrderService.create', () => {
     const body: CreateOrderBodyType = [{ shopId: 2, receiver: validReceiver, cartItemIds: [11] }]
 
-    it('returns paymentId and created orders when OrderRepo.create succeeds', async () => {
+    it('returns paymentId and created orders and enqueues post-commit delayed cancel job when OrderRepo.create succeeds', async () => {
       const expected = { paymentId: 50, orders: [makeOrderWithItems()] }
       orderRepo.create.mockResolvedValue({ status: 'OK', data: expected })
 
       const result = await service.create({ userId: 7, body })
 
       expect(orderRepo.create).toHaveBeenCalledWith({ userId: 7, body })
+      expect(paymentProducer.addCancelPaymentJob).toHaveBeenCalledTimes(1)
+      expect(paymentProducer.addCancelPaymentJob).toHaveBeenCalledWith(50)
       expect(result).toEqual(expected)
+    })
+
+    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during addCancelPaymentJob', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const failingQueue = {
+        add: jest.fn().mockRejectedValue(new Error('Redis down')),
+      } as unknown as Queue<CancelPaymentJobPayload>
+      const realProducer = new PaymentProducer(failingQueue)
+      const serviceWithRealProducer = new OrderService(orderRepo as unknown as OrderRepo, realProducer)
+      const expected = { paymentId: 50, orders: [makeOrderWithItems()] }
+      orderRepo.create.mockResolvedValue({ status: 'OK', data: expected })
+
+      try {
+        await expect(serviceWithRealProducer.create({ userId: 7, body })).resolves.toEqual(expected)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
 
     it.each<[CreateOrderFailureStatus, HttpException]>([
@@ -226,6 +261,7 @@ describe('OrderService & OrderRepo', () => {
       orderRepo.create.mockResolvedValue({ status })
 
       await expect(service.create({ userId: 7, body })).rejects.toBe(expectedException)
+      expect(paymentProducer.addCancelPaymentJob).not.toHaveBeenCalled()
     })
 
     it('maps defensive Prisma P2003/P2025 errors and rethrows unexpected infrastructure errors', async () => {
@@ -255,13 +291,37 @@ describe('OrderService & OrderRepo', () => {
       const result = await service.cancel({ orderId: 101, userId: 7 })
 
       expect(orderRepo.cancelByBuyer).toHaveBeenCalledWith({ orderId: 101, userId: 7 })
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledTimes(1)
+      expect(paymentProducer.removeCancelPaymentJob).toHaveBeenCalledWith(50)
       expect(result).toEqual(expected)
+    })
+
+    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during removeCancelPaymentJob', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const failingQueue = {
+        remove: jest.fn().mockRejectedValue(new Error('Redis down')),
+      } as unknown as Queue<CancelPaymentJobPayload>
+      const realProducer = new PaymentProducer(failingQueue)
+      const serviceWithRealProducer = new OrderService(orderRepo as unknown as OrderRepo, realProducer)
+      const expected = {
+        paymentId: 50,
+        orders: [makeOrderWithItems({ id: 101, status: OrderStatus.CANCELLED, updatedById: 7 })],
+      }
+      orderRepo.cancelByBuyer.mockResolvedValue({ status: 'OK', data: expected })
+
+      try {
+        await expect(serviceWithRealProducer.cancel({ orderId: 101, userId: 7 })).resolves.toEqual(expected)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
 
     it('throws 404 OrderNotFoundException when OrderRepo.cancelByBuyer returns ORDER_NOT_FOUND', async () => {
       orderRepo.cancelByBuyer.mockResolvedValue({ status: 'ORDER_NOT_FOUND' })
 
       await expect(service.cancel({ orderId: 999, userId: 7 })).rejects.toBe(OrderNotFoundException)
+      expect(paymentProducer.removeCancelPaymentJob).not.toHaveBeenCalled()
     })
 
     it('throws 400 CannotCancelOrderException when OrderRepo.cancelByBuyer returns CANNOT_CANCEL_ORDER', async () => {
@@ -289,7 +349,8 @@ describe('OrderService & OrderRepo', () => {
           findFirst: jest.fn(),
         },
       }
-      repo = new OrderRepo(prismaService as unknown as PrismaService)
+      const prisma = prismaService as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('queries active buyer orders without status filter using deterministic ordering and ascending snapshot items', async () => {
@@ -375,7 +436,8 @@ describe('OrderService & OrderRepo', () => {
           findFirst: jest.fn(),
         },
       }
-      repo = new OrderRepo(prismaService as unknown as PrismaService)
+      const prisma = prismaService as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('loads active buyer order detail with ascending items and payment summary only (no Product/SKU JOIN)', async () => {
@@ -456,7 +518,8 @@ describe('OrderService & OrderRepo', () => {
         },
       }
       transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+      const prisma = { $transaction: transactionMock } as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('locks cart namespace 1001, decrements SKUs in skuId ASC order, freezes 4-field translations, dedupes _OrderToProduct, and deletes selected cart items', async () => {
@@ -737,7 +800,8 @@ describe('OrderService & OrderRepo', () => {
         },
       }
       transactionMock = jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-      repo = new OrderRepo({ $transaction: transactionMock } as unknown as PrismaService)
+      const prisma = { $transaction: transactionMock } as unknown as PrismaService
+      repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
     it('enforces early ownership check, one-way Payment -> Orders(id ASC) lock, Option B full-session cancel, conditional Payment=FAILED, and aggregated skuId ASC stock restore skipping null skuId', async () => {

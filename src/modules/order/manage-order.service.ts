@@ -11,11 +11,13 @@ import {
   UpdateOrderStatusResType,
 } from './order.model'
 import { OrderRepo, UpdateOrderStatusFailureStatus } from './order.repo'
+import { PaymentProducer } from '../payment/payment.producer'
 
 @Injectable()
 export class ManageOrderService {
   constructor(
     private readonly orderRepo: OrderRepo,
+    private readonly paymentProducer: PaymentProducer,
     private readonly sharedUserRepository: SharedUserRepository,
     private readonly sharedRoleRepository: SharedRoleRepository,
   ) {}
@@ -90,6 +92,9 @@ export class ManageOrderService {
     })
     if (result.status !== 'OK') {
       this.throwUpdateStatusFailure(result.status)
+    }
+    if (result.cancelledPaymentSession === true) {
+      await this.paymentProducer.removeCancelPaymentJob(result.data.paymentId)
     }
     return result.data
   }

@@ -28,6 +28,7 @@ async function bootstrap() {
   const document = cleanupOpenApiDoc(SwaggerModule.createDocument(app, swaggerConfig))
   SwaggerModule.setup('docs', app, document)
 
+  app.enableShutdownHooks()
   await app.listen(envConfig.PORT)
   logger.log(`Application is running on: http://localhost:${envConfig.PORT}/${envConfig.API_PREFIX}`)
   logger.log(`Swagger UI available at: http://localhost:${envConfig.PORT}/docs`)

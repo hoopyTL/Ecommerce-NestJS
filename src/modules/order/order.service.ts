@@ -20,10 +20,14 @@ import {
   GetOrderListResType,
 } from './order.model'
 import { CancelOrderFailureStatus, CreateOrderFailureStatus, OrderRepo } from './order.repo'
+import { PaymentProducer } from '../payment/payment.producer'
 
 @Injectable()
 export class OrderService {
-  constructor(private readonly orderRepo: OrderRepo) {}
+  constructor(
+    private readonly orderRepo: OrderRepo,
+    private readonly paymentProducer: PaymentProducer,
+  ) {}
 
   private throwCreateOrderFailure(status: CreateOrderFailureStatus): never {
     switch (status) {
@@ -64,12 +68,9 @@ export class OrderService {
 
   async create(params: { userId: number; body: CreateOrderBodyType }): Promise<CreateOrderResType> {
     const { userId, body } = params
+    let result: Awaited<ReturnType<OrderRepo['create']>>
     try {
-      const result = await this.orderRepo.create({ userId, body })
-      if (result.status !== 'OK') {
-        this.throwCreateOrderFailure(result.status)
-      }
-      return result.data
+      result = await this.orderRepo.create({ userId, body })
     } catch (error) {
       if (isForeignKeyConstraintPrismaError(error)) {
         throw NotFoundSKUException
@@ -79,6 +80,14 @@ export class OrderService {
       }
       throw error
     }
+
+    if (result.status !== 'OK') {
+      this.throwCreateOrderFailure(result.status)
+    }
+
+    // Post-commit best-effort delayed expiry job (Dual-Write Strategy C)
+    await this.paymentProducer.addCancelPaymentJob(result.data.paymentId)
+    return result.data
   }
 
   private throwCancelOrderFailure(status: CancelOrderFailureStatus): never {
@@ -99,6 +108,7 @@ export class OrderService {
     if (result.status !== 'OK') {
       this.throwCancelOrderFailure(result.status)
     }
+    await this.paymentProducer.removeCancelPaymentJob(result.data.paymentId) // remove job to cancel payment
     return result.data
   }
 }

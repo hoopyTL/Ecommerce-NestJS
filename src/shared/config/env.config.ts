@@ -41,6 +41,34 @@ const envSchema = z.object({
   S3_REGION: z.string().optional().default(''),
   S3_ACCESS_KEY: z.string().optional().default(''),
   S3_SECRET_KEY: z.string().optional().default(''),
+
+  // Redis & BullMQ (optional; empty string disables delayed queue gracefully)
+  REDIS_URL: z
+    .string()
+    .trim()
+    .optional()
+    .default('')
+    .refine((val) => val === '' || val.startsWith('redis://') || val.startsWith('rediss://'), {
+      message: 'REDIS_URL must start with redis:// or rediss://',
+    }),
+
+  // Payment Webhook (SePay)
+  PAYMENT_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .default('')
+    .refine((val) => val === '' || val.length >= 16, {
+      message: 'PAYMENT_API_KEY must be at least 16 characters when configured',
+    }),
+  PAYMENT_CODE_PREFIX: z
+    .string()
+    .trim()
+    .min(1)
+    .max(10)
+    .regex(/^[A-Za-z0-9]+$/, { message: 'PAYMENT_CODE_PREFIX must be alphanumeric' })
+    .default('DH'),
+  PAYMENT_EXPIRE_MS: z.coerce.number().int().positive().default(86_400_000),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
