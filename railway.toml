@@ -1,0 +1,14 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+preDeployCommand = "npx prisma migrate deploy && npm run prisma:seed && npm run permissions:sync"
+startCommand = "npm run start:prod"
+healthcheckPath = "/api/v1/health/ready"
+healthcheckTimeout = 90
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+# Single-replica required while MaintenanceService uses in-memory cron mutexes
+# (upgrade to PostgreSQL pg_try_advisory_lock before horizontal scaling).
+numReplicas = 1

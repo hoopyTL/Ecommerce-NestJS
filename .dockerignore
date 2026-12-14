@@ -1,0 +1,36 @@
+# Dependencies & compiled output
+node_modules
+dist
+build
+
+# Environment & secrets
+.env
+.env.*
+
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Tests, coverage & local tooling
+test
+**/*.spec.ts
+coverage
+.nyc_output
+postman
+docs
+.agents
+perf
+upload
+
+# Logs, OS & editors
+logs
+*.log
+npm-debug.log*
+.DS_Store
+.vscode
+.idea
+.temp
+.tmp
+docker-compose.yml
+README.md
