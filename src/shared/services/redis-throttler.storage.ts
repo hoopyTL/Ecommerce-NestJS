@@ -1,19 +1,23 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common'
 import { ThrottlerStorage } from '@nestjs/throttler'
-import Redis, { RedisOptions } from 'ioredis'
-import { envConfig } from 'src/shared/config/env.config'
-import { parseRedisConnectionOptions } from 'src/shared/config/redis.config'
+import {
+  BaseResilientRedisClient,
+  DEFAULT_REDIS_COOLDOWN_MS,
+  DEFAULT_REDIS_SHUTDOWN_TIMEOUT_MS,
+  DEFAULT_REDIS_TIMEOUT_MS,
+  ResilientRedisRunner,
+} from './resilient-redis.runner'
 
 export type ThrottlerStorageRecord = Awaited<ReturnType<ThrottlerStorage['increment']>>
 
 export const REDIS_THROTTLER_STORAGE_OPTIONS = Symbol('REDIS_THROTTLER_STORAGE_OPTIONS')
 export const THROTTLER_REDIS_KEY_PREFIX = 'throttle:'
 
-export const DEFAULT_REDIS_TIMEOUT_MS = 250
-export const DEFAULT_COOLDOWN_MS = 2_000
+export { DEFAULT_REDIS_TIMEOUT_MS }
+export const DEFAULT_COOLDOWN_MS = DEFAULT_REDIS_COOLDOWN_MS
 export const DEFAULT_MAX_FALLBACK_KEYS = 10_000
 export const DEFAULT_SWEEP_INTERVAL_MS = 30_000
-export const REDIS_SHUTDOWN_TIMEOUT_MS = 500
+export const REDIS_SHUTDOWN_TIMEOUT_MS = DEFAULT_REDIS_SHUTDOWN_TIMEOUT_MS
 
 export const THROTTLE_INCREMENT_LUA = `
 local hitKey = KEYS[1]
@@ -62,13 +66,8 @@ end
 return { totalHits, hitPttl, isBlocked, timeToBlockExpireMs }
 `
 
-export interface ThrottlerRedisClient {
-  readonly status: string
-  connect(): Promise<void>
+export interface ThrottlerRedisClient extends BaseResilientRedisClient {
   eval(script: string, numkeys: number, ...args: string[]): Promise<unknown>
-  quit(): Promise<unknown>
-  disconnect(reconnect?: boolean): void
-  on(event: string, listener: (...args: unknown[]) => void): unknown
 }
 
 export interface RedisThrottlerStorageOptions {
@@ -99,60 +98,36 @@ export function buildThrottlerRedisKeys(throttlerName: string, key: string): { h
 export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy {
   private readonly logger = new Logger(RedisThrottlerStorage.name)
   private readonly fallbackMap = new Map<string, FallbackRecord>()
-  private readonly redisTimeoutMs: number
-  private readonly cooldownMs: number
   private readonly maxFallbackKeys: number
   private readonly sweepIntervalMs: number
   private readonly now: () => number
+  private readonly redisRunner: ResilientRedisRunner<ThrottlerRedisClient>
 
-  private redisClient: ThrottlerRedisClient | null = null
-  private connectPromise: Promise<void> | null = null
   private sweepTimer?: ReturnType<typeof setInterval>
-  private cooldownUntil = 0
-  private isInDegradedState = false
-  private isProbing = false
 
   constructor(
     @Optional()
     @Inject(REDIS_THROTTLER_STORAGE_OPTIONS)
     options?: RedisThrottlerStorageOptions,
   ) {
-    this.redisTimeoutMs = options?.redisTimeoutMs ?? DEFAULT_REDIS_TIMEOUT_MS
-    this.cooldownMs = options?.cooldownMs ?? DEFAULT_COOLDOWN_MS
     this.maxFallbackKeys = options?.maxFallbackKeys ?? DEFAULT_MAX_FALLBACK_KEYS
     this.sweepIntervalMs = options?.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS
     this.now = options?.now ?? (() => Date.now())
 
-    if (options?.redisClient !== undefined) {
-      this.redisClient = options.redisClient
-    } else {
-      const redisUrl = options?.redisUrl !== undefined ? options.redisUrl : envConfig.REDIS_URL
-      if (redisUrl) {
-        this.redisClient = this.createRedisClient(redisUrl)
-      }
-    }
-
-    this.startSweepTimer()
-  }
-
-  private createRedisClient(redisUrl: string): ThrottlerRedisClient {
-    const baseOptions = parseRedisConnectionOptions(redisUrl, {
-      enableOfflineQueue: false,
-    }) as RedisOptions
-
-    const client = new Redis({
-      ...baseOptions,
-      maxRetriesPerRequest: 1,
-      enableOfflineQueue: false,
-      lazyConnect: true,
-      connectTimeout: this.redisTimeoutMs,
-      retryStrategy: (times: number) => Math.min(times * 200, this.cooldownMs),
+    this.redisRunner = new ResilientRedisRunner<ThrottlerRedisClient>({
+      label: 'Redis throttler',
+      logger: this.logger,
+      fallbackDescription: 'in-memory storage',
+      recoveredDescription: 'Redis-backed rate limiting',
+      redisUrl: options?.redisUrl,
+      redisClient: options?.redisClient,
+      redisTimeoutMs: options?.redisTimeoutMs,
+      cooldownMs: options?.cooldownMs,
+      shutdownTimeoutMs: REDIS_SHUTDOWN_TIMEOUT_MS,
+      now: this.now,
     })
 
-    // Prevent Node unhandled 'error' event crashes when Redis restarts or drops mid-flight
-    client.on('error', () => undefined)
-
-    return client
+    this.startSweepTimer()
   }
 
   private startSweepTimer(): void {
@@ -160,49 +135,6 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       this.sweepExpiredFallbackEntries()
     }, this.sweepIntervalMs)
     this.sweepTimer.unref()
-  }
-
-  private async withTimeout<T>(operation: () => Promise<T>, timeoutMs: number): Promise<T> {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-
-    try {
-      const operationPromise = operation()
-      operationPromise.catch(() => undefined)
-
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new Error(`Redis throttler operation timed out after ${timeoutMs}ms`))
-        }, timeoutMs)
-      })
-
-      return await Promise.race([operationPromise, timeoutPromise])
-    } finally {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
-    }
-  }
-
-  private async ensureRedisConnected(client: ThrottlerRedisClient): Promise<void> {
-    if (client.status === 'ready') {
-      return
-    }
-
-    if (this.connectPromise) {
-      await this.connectPromise
-      return
-    }
-
-    if (client.status === 'wait') {
-      const pending = client.connect().finally(() => {
-        if (this.connectPromise === pending) {
-          this.connectPromise = null
-        }
-      })
-      pending.catch(() => undefined)
-      this.connectPromise = pending
-      await pending
-    }
   }
 
   private parseLuaResult(rawResult: unknown): ThrottlerStorageRecord {
@@ -242,29 +174,10 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
     const safeBlockDuration = Math.max(0, Math.trunc(blockDuration))
     const mapKey = `${throttlerName}:${key}`
 
-    const client = this.redisClient
-    if (!client) {
-      return this.incrementInMemory(mapKey, safeTtl, safeLimit, safeBlockDuration)
-    }
-
-    const now = this.now()
-    if (this.cooldownUntil > now) {
-      return this.incrementInMemory(mapKey, safeTtl, safeLimit, safeBlockDuration)
-    }
-
-    const isProbeRequest = this.isInDegradedState
-    if (isProbeRequest) {
-      if (this.isProbing) {
-        return this.incrementInMemory(mapKey, safeTtl, safeLimit, safeBlockDuration)
-      }
-      this.isProbing = true
-    }
-
-    try {
-      const { hitKey, blockKey } = buildThrottlerRedisKeys(throttlerName, key)
-      const rawResult = await this.withTimeout(async () => {
-        await this.ensureRedisConnected(client)
-        return client.eval(
+    return this.redisRunner.execute(
+      async (client) => {
+        const { hitKey, blockKey } = buildThrottlerRedisKeys(throttlerName, key)
+        const rawResult = await client.eval(
           THROTTLE_INCREMENT_LUA,
           2,
           hitKey,
@@ -273,33 +186,10 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
           String(safeLimit),
           String(safeBlockDuration),
         )
-      }, this.redisTimeoutMs)
-
-      const record = this.parseLuaResult(rawResult)
-
-      if (this.isInDegradedState) {
-        this.isInDegradedState = false
-        this.cooldownUntil = 0
-        this.logger.log('Redis throttler recovered; resumed Redis-backed rate limiting')
-      }
-
-      return record
-    } catch (error) {
-      this.cooldownUntil = this.now() + this.cooldownMs
-      if (!this.isInDegradedState) {
-        this.isInDegradedState = true
-        const reason = error instanceof Error ? error.message : String(error)
-        this.logger.warn(
-          `Redis throttler unavailable (${reason}); falling back to in-memory storage for ${this.cooldownMs}ms`,
-        )
-      }
-
-      return this.incrementInMemory(mapKey, safeTtl, safeLimit, safeBlockDuration)
-    } finally {
-      if (isProbeRequest) {
-        this.isProbing = false
-      }
-    }
+        return this.parseLuaResult(rawResult)
+      },
+      () => this.incrementInMemory(mapKey, safeTtl, safeLimit, safeBlockDuration),
+    )
   }
 
   private incrementInMemory(mapKey: string, ttl: number, limit: number, blockDuration: number): ThrottlerStorageRecord {
@@ -393,22 +283,6 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
     }
 
     this.fallbackMap.clear()
-    this.connectPromise = null
-
-    const client = this.redisClient
-    this.redisClient = null
-    if (!client) {
-      return
-    }
-
-    try {
-      if (client.status === 'ready') {
-        await this.withTimeout(() => client.quit(), REDIS_SHUTDOWN_TIMEOUT_MS)
-      } else {
-        client.disconnect(false)
-      }
-    } catch {
-      client.disconnect(false)
-    }
+    await this.redisRunner.destroy()
   }
 }

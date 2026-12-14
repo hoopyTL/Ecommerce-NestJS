@@ -4,6 +4,10 @@ import { PermissionType } from 'src/shared/models/shared-permission.model'
 import { PrismaService } from 'src/shared/services/prisma.service'
 import { CreatePermissionBodyType, GetPermissionsResType, UpdatePermissionBodyType } from './permission.model'
 
+export type PermissionWithRoleIds = PermissionType & {
+  roles: Array<{ id: number }>
+}
+
 @Injectable()
 export class PermissionRepo {
   constructor(private readonly prismaService: PrismaService) {}
@@ -47,21 +51,36 @@ export class PermissionRepo {
     id: number
     updatedById: number
     data: UpdatePermissionBodyType
-  }): Promise<PermissionType> {
+  }): Promise<PermissionWithRoleIds> {
     return this.prismaService.permission.update({
       where: { id, deletedAt: null },
       data: { ...data, updatedById },
+      include: {
+        roles: {
+          select: { id: true },
+        },
+      },
     })
   }
 
-  delete({ id, deletedById }: { id: number; deletedById: number }, isHard = false): Promise<PermissionType> {
+  delete({ id, deletedById }: { id: number; deletedById: number }, isHard = false): Promise<PermissionWithRoleIds> {
     return isHard
       ? this.prismaService.permission.delete({
           where: { id },
+          include: {
+            roles: {
+              select: { id: true },
+            },
+          },
         })
       : this.prismaService.permission.update({
           where: { id, deletedAt: null },
           data: { deletedAt: new Date(), deletedById },
+          include: {
+            roles: {
+              select: { id: true },
+            },
+          },
         })
   }
 }

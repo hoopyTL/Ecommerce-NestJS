@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { RoleName } from 'src/shared/constants/role.constant'
 import { NotFoundRecordException } from 'src/shared/error'
 import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
 import { PaginationQueryType } from 'src/shared/models/request.model'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import {
   InvalidPermissionIdsException,
   ProhibitedActionOnBaseRoleException,
@@ -15,7 +16,10 @@ const BASE_ROLE_NAMES = new Set<string>(Object.values(RoleName))
 
 @Injectable()
 export class RoleService {
-  constructor(private readonly roleRepo: RoleRepo) {}
+  constructor(
+    private readonly roleRepo: RoleRepo,
+    @Optional() private readonly rbacCacheService?: RbacCacheService,
+  ) {}
 
   list(query: PaginationQueryType) {
     return this.roleRepo.list(query)
@@ -58,7 +62,9 @@ export class RoleService {
         }
       }
 
-      return await this.roleRepo.update({ id, data: { ...data, permissionIds }, updatedById })
+      const updatedRole = await this.roleRepo.update({ id, data: { ...data, permissionIds }, updatedById })
+      await this.rbacCacheService?.invalidateRole(id)
+      return updatedRole
     } catch (error) {
       // Role có thể bị xóa sau bước kiểm tra ban đầu.
       if (isNotFoundPrismaError(error)) {
@@ -79,6 +85,7 @@ export class RoleService {
       }
 
       await this.roleRepo.delete({ id, deletedById }, false)
+      await this.rbacCacheService?.invalidateRole(id)
       return { message: 'Role deleted successfully' }
     } catch (error) {
       if (isNotFoundPrismaError(error)) {

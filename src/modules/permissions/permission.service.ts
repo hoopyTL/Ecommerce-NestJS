@@ -1,14 +1,18 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { NotFoundRecordException } from 'src/shared/error'
 import { isNotFoundPrismaError, isUniqueConstraintPrismaError } from 'src/shared/helpers'
 import { PaginationQueryType } from 'src/shared/models/request.model'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { PermissionAlreadyExistsException } from './permission.error'
 import { CreatePermissionBodyType, UpdatePermissionBodyType } from './permission.model'
 import { PermissionRepo } from './permission.repo'
 
 @Injectable()
 export class PermissionService {
-  constructor(private readonly permissionRepo: PermissionRepo) {}
+  constructor(
+    private readonly permissionRepo: PermissionRepo,
+    @Optional() private readonly rbacCacheService?: RbacCacheService,
+  ) {}
 
   list(query: PaginationQueryType) {
     return this.permissionRepo.list(query)
@@ -35,7 +39,9 @@ export class PermissionService {
 
   async update({ id, data, updatedById }: { id: number; data: UpdatePermissionBodyType; updatedById: number }) {
     try {
-      return await this.permissionRepo.update({ id, data, updatedById })
+      const { roles, ...permission } = await this.permissionRepo.update({ id, data, updatedById })
+      await this.rbacCacheService?.invalidateRoles((roles ?? []).map((role) => role.id))
+      return permission
     } catch (error) {
       if (isNotFoundPrismaError(error)) {
         throw NotFoundRecordException
@@ -49,7 +55,8 @@ export class PermissionService {
 
   async delete({ id, deletedById }: { id: number; deletedById: number }) {
     try {
-      await this.permissionRepo.delete({ id, deletedById }, false)
+      const deleted = await this.permissionRepo.delete({ id, deletedById }, false)
+      await this.rbacCacheService?.invalidateRoles((deleted.roles ?? []).map((role) => role.id))
       return { message: 'Permission deleted successfully' }
     } catch (error) {
       if (isNotFoundPrismaError(error)) {
