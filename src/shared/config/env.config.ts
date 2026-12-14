@@ -9,6 +9,10 @@ const envSchema = z.object({
   APP_NAME: z.string().min(1).default('Ecommerce API NestJS'),
   API_PREFIX: z.string().min(1).default('api/v1'),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
+  LOG_LEVEL: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  ),
   DATABASE_URL: z.string().url({ message: 'DATABASE_URL must be a valid connection URL' }),
 
   // Seed Admin Account
@@ -69,7 +73,7 @@ const envSchema = z.object({
     .max(10)
     .regex(/^[A-Za-z0-9]+$/, { message: 'PAYMENT_CODE_PREFIX must be alphanumeric' })
     .default('DH'),
-  PAYMENT_EXPIRE_MS: z.coerce.number().int().positive().default(86_400_000),
+  PAYMENT_EXPIRE_MS: z.coerce.number().int().positive().default(900_000),
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
