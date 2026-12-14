@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
+import { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import helmet from 'helmet'
 import { cleanupOpenApiDoc } from 'nestjs-zod'
@@ -8,8 +9,9 @@ import { envConfig } from './shared/config/env.config'
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap')
-  const app = await NestFactory.create(AppModule)
+  const app = await NestFactory.create<NestExpressApplication>(AppModule)
 
+  app.set('trust proxy', envConfig.TRUST_PROXY)
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },

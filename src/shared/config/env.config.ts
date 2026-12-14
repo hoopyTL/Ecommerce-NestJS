@@ -8,6 +8,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   APP_NAME: z.string().min(1).default('Ecommerce API NestJS'),
   API_PREFIX: z.string().min(1).default('api/v1'),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   DATABASE_URL: z.string().url({ message: 'DATABASE_URL must be a valid connection URL' }),
 
   // Seed Admin Account
