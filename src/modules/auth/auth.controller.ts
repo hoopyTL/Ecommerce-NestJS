@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post, Query, Res } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
 import { Response } from 'express'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
@@ -36,6 +37,7 @@ export class AuthController {
 
   @Post('register')
   @IsPublic()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Register a new client account' })
   @ZodSerializerDto(RegisterResDTO)
   @ResponseMessage('User registered successfully')
@@ -45,6 +47,7 @@ export class AuthController {
 
   @Post('otp')
   @IsPublic()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send OTP to email' })
   @ResponseMessage('OTP sent successfully')
@@ -54,6 +57,7 @@ export class AuthController {
 
   @Post('login')
   @IsPublic()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })
   @ZodSerializerDto(LoginResDTO)
@@ -64,6 +68,7 @@ export class AuthController {
 
   @Post('refresh-token')
   @IsPublic()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refresh access token' })
   @ZodSerializerDto(RefreshTokenResDTO)
@@ -126,6 +131,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @IsPublic()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password using OTP' })
   @ZodSerializerDto(MessageResDTO)
@@ -147,6 +153,7 @@ export class AuthController {
 
   @Post('2fa/disable')
   @SkipPermission()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Disable 2FA TOTP' })

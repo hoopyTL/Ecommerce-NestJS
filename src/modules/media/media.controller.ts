@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Res, UploadedFiles, UseInterceptors } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { SkipThrottle, Throttle } from '@nestjs/throttler'
 import type { Response } from 'express'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { IsPublic } from 'src/common/decorators/is-public.decorator'
@@ -18,6 +19,7 @@ export class MediaController {
   @Post('images/upload')
   @ApiBearerAuth()
   @SkipPermission()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Upload up to 5 images (max 5MB each)' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -44,6 +46,7 @@ export class MediaController {
   @Post('images/upload/presigned-url')
   @ApiBearerAuth()
   @SkipPermission()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Generate S3 presigned PUT URL for direct image upload' })
   @ZodSerializerDto(PresignedUploadFileResDTO)
   @ResponseMessage('Presigned URL generated successfully')
@@ -53,6 +56,7 @@ export class MediaController {
 
   @Get('static/:filename')
   @IsPublic()
+  @SkipThrottle()
   @ApiOperation({ summary: 'Serve uploaded static image by filename' })
   async serveFile(@Param('filename') filename: string, @Res() res: Response) {
     const filePath = await this.mediaService.resolveStaticFilePath(filename)

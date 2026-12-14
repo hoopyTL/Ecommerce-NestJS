@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Put } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator'
@@ -33,6 +34,7 @@ export class ProfileController {
   }
 
   @Put('change-password')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Change current user password' })
   @ZodSerializerDto(MessageResDTO)
   @ResponseMessage('Password changed successfully')

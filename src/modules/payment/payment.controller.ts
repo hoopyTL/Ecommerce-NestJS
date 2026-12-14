@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { SkipThrottle } from '@nestjs/throttler'
 import { Request } from 'express'
 import { ZodSerializerDto } from 'nestjs-zod'
 import { ActiveUser } from 'src/common/decorators/active-user.decorator'
@@ -30,6 +31,7 @@ export class PaymentController {
 
   @Post('receiver')
   @IsPublic()
+  @SkipThrottle()
   @UseGuards(PaymentAPIKeyGuard)
   @SkipTransform()
   @HttpCode(HttpStatus.OK)
