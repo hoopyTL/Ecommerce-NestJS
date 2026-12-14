@@ -248,6 +248,8 @@ model Product {
   @@index([deletedAt])
   @@index([deletedAt, publishedAt])
   @@index([createdById, deletedAt])
+  @@index([brandId, basePrice, id(sort: Desc)])
+  @@index([basePrice, id(sort: Desc)])
 }
 
 model ProductTranslation {
@@ -458,6 +460,8 @@ model Order {
   @@index([userId, deletedAt, status])
   @@index([shopId, deletedAt, status])
   @@index([paymentId])
+  @@index([shopId, status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model Payment {

@@ -60,3 +60,7 @@ docs
 
 # Uploaded media files
 /upload
+
+# Performance benchmark runtime artifacts & raw outputs
+/perf/.runtime
+/perf/results
