@@ -23,8 +23,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (payload.statusCode >= Number(HttpStatus.INTERNAL_SERVER_ERROR)) {
       this.logger.error(
+        {
+          statusCode: payload.statusCode,
+          method: request.method,
+          url: request.url,
+          err: exception instanceof Error ? exception : new Error(String(exception)),
+        },
         `${request.method} ${request.url} - ${payload.statusCode}`,
-        exception instanceof Error ? exception.stack : String(exception),
       )
     }
 
