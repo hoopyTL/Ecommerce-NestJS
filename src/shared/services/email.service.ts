@@ -18,6 +18,11 @@ export class EmailService {
 
   async sendOTP(payload: SendOTPEmailPayload): Promise<void> {
     if (!this.resend) {
+      if (envConfig.NODE_ENV === 'production') {
+        this.logger.error({ email: payload.email }, 'RESEND_API_KEY is not configured in production')
+        throw new Error('RESEND_API_KEY is not configured in production')
+      }
+
       this.logger.warn(
         `RESEND_API_KEY is not configured. OTP for local dev -> email: ${payload.email}, code: ${payload.code}`,
       )
