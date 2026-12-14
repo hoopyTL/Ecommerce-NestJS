@@ -47,6 +47,7 @@ jobs:
 
     env:
       NODE_ENV: test
+      NODE_OPTIONS: --max-old-space-size=4096
       PORT: 3000
       APP_NAME: Ecommerce API NestJS
       API_PREFIX: api/v1
@@ -98,8 +99,6 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Build application
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Apply Prisma migrations
