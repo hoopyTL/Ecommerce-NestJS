@@ -1,287 +1,196 @@
 # Ecommerce API NestJS
 
-A production-oriented Multi-vendor E-commerce REST API built with **NestJS 11**, **TypeScript 5.7**, **PostgreSQL 16**, **Redis 7 (BullMQ)**, **Prisma ORM 6**, and **Zod (`nestjs-zod` v5)**.
+<p>
+  <img src="https://img.shields.io/static/v1?label=NestJS&message=11&color=E0234E&style=flat&logo=nestjs&logoColor=white" alt="NestJS 11" />
+  <img src="https://img.shields.io/static/v1?label=TypeScript&message=5.7&color=3178C6&style=flat&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
+  <img src="https://img.shields.io/static/v1?label=PostgreSQL&message=16&color=4169E1&style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/static/v1?label=Prisma&message=6&color=2D3748&style=flat&logo=prisma&logoColor=white" alt="Prisma 6" />
+  <img src="https://img.shields.io/static/v1?label=Redis&message=7&color=DC382D&style=flat&logo=redis&logoColor=white" alt="Redis 7" />
+</p>
 
-Designed around real-world multi-tenant commerce constraints: dynamic database-backed RBAC, atomic multi-shop checkout with deadlock-free stock control, immutable order snapshots, idempotent SePay QR payment webhook reconciliation, and delayed payment expiration via BullMQ.
+Multi-vendor e-commerce REST API built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, live database-backed RBAC, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
 
-| Metric | Verified Baseline |
-| --- | --- |
-| **Modules & Routes** | 16 feature modules · **55** dynamic RBAC routes (auto-synced via CLI) |
-| **Database Schema** | 24 Prisma models · 6 enums · **9** PostgreSQL Partial Unique Indexes |
-| **Unit Tests** | **36** suites · **524** passing tests (Jest) |
-| **End-to-End Tests** | **14** suites · **128** passing tests against live PostgreSQL 16 + Redis 7 (`0` open handles) |
-| **Concurrency Coverage** | **16** real `Promise.all` concurrency E2E test cases across Product, Cart, Order, Payment & Rate Limiter (oversell, AB-BA deadlock, webhook storms, cross-actor cancellation, atomic Lua rate limiting) |
+**Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, and global Redis rate limiting. **In progress:** verified product reviews, WebSocket notifications/chat, scheduled cleanup jobs, load benchmarks, and CI.
 
----
+## How Core Flows Work
 
-## System Architecture
+### Concurrency & Inventory Locking
+Concurrent cart edits and multi-shop checkouts are serialized per buyer using PostgreSQL transaction-scoped advisory locks, avoiding race conditions without locking unrelated users. Multi-SKU checkout sorts SKUs in ascending ID order and applies conditional stock decrements (`stock >= quantity`), rolling back the entire transaction on any shortage. Buyer cancellation, admin cancellation, webhook confirmation, background expiry, and sweeper cleanup all acquire row locks in one strict direction (`Payment -> Orders ASC -> SKU ASC`) to eliminate AB-BA deadlocks, while frozen SKU snapshots decouple order history from later catalog edits.
 
-Every HTTP request flows through a strict layered pipeline (`Controller -> Service -> Repository -> Prisma`) governed by global NestJS guards, validation pipes, serialization interceptors, and a standardized exception filter.
+### Payments & Async Recovery
+Incoming SePay bank-transfer webhooks are verified in constant time using SHA-256 fixed-length digests and deduplicated atomically by a PostgreSQL partial unique index on `(gateway, externalId)`. Deterministic business outcomes return an Always-ACK `200` raw JSON payload to stop gateway retry storms, whereas transient database failures roll back and return `5xx` so the gateway retries safely. Delayed expiration jobs are scheduled in BullMQ after database commit using split Redis connection policies (fail-fast producer vs durable worker), backed by a PostgreSQL `NOW()` sweeper if Redis is unavailable.
+
+### Rate Limiting & Graceful Degradation
+Per-IP rate limiting runs before JWT authentication so abusive traffic is rejected before signature verification or RBAC queries. Express `TRUST_PROXY` requires an explicit hop count (`0`, `1`, or `N`) so clients cannot bypass limits by spoofing `X-Forwarded-For`, while IPv4-mapped IPv6 addresses are normalized to share one bucket. Redis executes an atomic Lua fixed-window script with block-duration support under a `250ms` timeout; on Redis errors or timeouts, a `2s` cooldown circuit breaker with single-flight recovery probing falls back to a bounded in-memory map (`10,000` keys) while exempting health probes, payment webhooks, and static assets.
+
+### Dynamic RBAC & Data Integrity
+Protected controller routes are scanned from NestJS metadata and synchronized into PostgreSQL permissions via CLI, then checked live against active user and role records on every request so revocations take effect immediately. Private cross-tenant lookups return `404` rather than `403` to prevent resource enumeration. Soft-deleted records use PostgreSQL partial unique indexes (`WHERE "deletedAt" IS NULL`) so natural keys (emails, role/permission routes, translations, active SKU values) can be cleanly reused.
+
+## Request Pipeline
 
 ```mermaid
 flowchart TB
-    Client["Web / Mobile Client / Swagger"] --> MW["Express (trust proxy) + Helmet (CORP) + CORS + Prefix /api/v1"]
-    SePay["Payment Gateway (SePay Webhook)"] --> MW
+    Client["Client / Swagger"] --> MW["Express (TRUST_PROXY) + Helmet + CORS + /api/v1"]
+    Gateway["SePay Webhook"] --> MW
 
-    MW --> I18n["I18nModule (?lang= -> Accept-Language -> en)"]
-    I18n --> Throttle["AppThrottlerGuard (Redis Lua + Bounded In-Memory Fallback)"]
-    Throttle --> Auth{"Auth & Access Guard"}
-    Auth -- "RBAC / JWT" --> Guard1["AccessTokenGuard (Live PostgreSQL RBAC)"]
-    Auth -- "Webhook @IsPublic()" --> Guard2["PaymentAPIKeyGuard (SHA-256 + timingSafeEqual)"]
+    MW --> I18n["i18n Resolution (?lang= -> Accept-Language -> en)"]
+    I18n --> SkipCheck{"Exempt Route?\n/health · /payment/receiver · /media/static/*"}
+    SkipCheck -- "No" --> RL["Global Rate Limiter\n(Per-IP, runs before Auth)"]
+    RL <--> RLRedis[("Redis 7 Atomic Lua\n250ms timeout -> 2s cooldown\n-> bounded RAM fallback")]
+    RL -- "Limit exceeded (429)" --> Filter["Global Exception Filter\n(Normalized Error.<Key>)"]
+    RL -- "Allowed" --> AuthGuard["AccessTokenGuard\n(JWT + Live DB RBAC)"]
+    SkipCheck -- "Yes" --> AuthGuard
 
-    Guard1 --> Pipe["Global ZodValidationPipe"]
-    Guard2 --> Pipe
+    AuthGuard -- "Webhook route" --> ApiKeyGuard["PaymentAPIKeyGuard\n(SHA-256 constant-time)"]
+    AuthGuard -- "Authorized / Public" --> Pipe["Global Zod Validation Pipe"]
+    ApiKeyGuard --> Pipe
+
     Pipe --> App["Controller -> Service -> Repository"]
-
-    App <--> PG[("PostgreSQL 16\nPrisma 6 · $transaction · Row/Advisory Locks")]
-    App -. "Post-commit best-effort\n(fail-fast Producer)" .-> Redis[("Redis 7 + BullMQ\nDelayed Expiry Queue")]
-    Redis --> Worker["PaymentConsumer Worker\n(enableOfflineQueue: true)"]
-    Worker --> PG
+    App <--> PG[("PostgreSQL 16\nPrisma + $transaction + Locks")]
+    App -. "Post-commit delayed expiry\n(fail-fast Producer)" .-> Queue[("Redis 7 + BullMQ")]
+    Queue --> Worker["Expiry Worker (durable) -> PG"]
     App <--> Ext["Resend · Google OAuth · AWS S3 (or Local Disk)"]
 
-    App -- "Success" --> Ser["ZodSerializerInterceptor -> TransformInterceptor / @SkipTransform()"]
-    App -- "Error" --> Filter["HttpExceptionFilter (Normalized Error.<Key>)"]
+    App -- "Success" --> Out["Zod Serializer -> Response Envelope (skipped on webhook)"]
+    App -- "Error" --> Filter
 ```
 
----
+## API Modules & Contract
 
-## Key Engineering Highlights
+All endpoints are served under `/api/v1` with Swagger UI at `/docs` and OpenAPI JSON at `/docs-json`.
 
-- **Concurrency & Deadlock Prevention:**
-  - Unified `pg_advisory_xact_lock` per `userId` serializes Cart mutations (`POST`/`PUT`/`POST /cart/delete`) and multi-shop Checkout without race conditions.
-  - Multi-SKU checkout sorts SKUs deterministically (`skuId ASC`), performs atomic conditional stock decrements (`WHERE stock >= qty`), and rolls back the entire transaction on any stock shortage.
-  - A single shared lock hierarchy (`Payment FOR UPDATE -> Orders ORDER BY id ASC FOR UPDATE -> SKU skuId ASC`) in `SharedPaymentRepository` eliminates AB-BA deadlocks across Buyer cancellation, Admin cancellation, SePay webhook processing, BullMQ Worker expiry, and Sweeper cleanup with zero circular dependencies (`0` `forwardRef`).
-- **Payment Webhook Integrity & Post-Commit Queue Resilience:**
-  - Constant-time API key verification (`PaymentAPIKeyGuard`) hashes both secrets with SHA-256 to fixed 32-byte digests before `crypto.timingSafeEqual`, preventing timing attacks, length oracles, and `RangeError` `500` crashes.
-  - Atomic webhook deduplication via PostgreSQL Partial Unique Index `("gateway", "externalId") WHERE "externalId" IS NOT NULL` (`P2002 -> ALREADY_PROCESSED`), while keeping `referenceNumber` non-unique (`"" -> null`).
-  - Forward-compatible webhook ingestion captures raw JSON (`req.body`) for audit logging before Zod strips unknown fields, enforces Strict Expiry inside the locked transaction, and returns Always-ACK raw JSON (`{"success": true, "status": "...", "message": "..."}`) via `@SkipTransform()` for deterministic business outcomes while rolling back and returning `5xx` on transient infrastructure errors.
-  - Post-commit best-effort job scheduling keeps all database transactions pure PostgreSQL and enqueues/removes BullMQ delayed expiration jobs after commit (recommended **15 minutes / `900000` ms** in production; configurable via `PAYMENT_EXPIRE_MS`) using separated connection policies (fail-fast `enableOfflineQueue: false` + `2000ms` timeout guard + atomic Lua `queue.remove` on Producer; durable `enableOfflineQueue: true` + `moveToDelayed` + `DelayedError` on Worker), backed by a PostgreSQL `NOW()` Sweeper.
-- **Security, Rate Limiting & Multi-Tenant Isolation:**
-  - Global Per-IP rate limiting (`AppThrottlerGuard` registered before `AccessTokenGuard`) backed by `RedisThrottlerStorage` running an atomic Redis Lua script (`INCR` + conditional `PEXPIRE` + `blockDuration`), `250ms` timeout protection, `2_000ms` cooldown with single-flight recovery probing, bounded in-memory fallback (`10_000` keys), IPv4-mapped IPv6 normalization (`::ffff:`), configurable Express `TRUST_PROXY`, normalized `429 Error.TooManyRequests` + `Retry-After` headers, tiered per-route limits (`5–20/min` on Auth/Profile/Media, `100/min` default), and `@SkipThrottle()` exemptions for `/health`, `/payment/receiver`, and `/media/static/:filename`.
-  - Real-time RBAC checks `(path, method)` against live `User`, `Role`, and `Permission` records in PostgreSQL; sensitive administrative operations verify `isAdmin` directly from DB to defeat stale JWTs.
-  - Anti-enumeration `404` responses protect private resources across Orders, Cart, and Payment sessions (including `shopId = null` orphan orders).
-  - Refresh Token Rotation bound to `Device`, 2FA TOTP (`otpauth`), Google OAuth 2.0, and transactional refresh-token revocation on password change, deactivation, or soft-delete.
-- **Query Performance & Schema Design:**
-  - Immutable `ProductSKUSnapshot` records decouple historical orders and payment totals from live catalog edits (`0` N+1 queries; fixed 3 SQL reads on Order/Payment detail endpoints).
-  - Composite B-tree indexes engineered following ESR and Most-Selective-First rules (verified with `EXPLAIN`), plus 9 Partial Unique Indexes supporting soft-delete reuse and webhook idempotency.
-
----
-
-## Implemented Modules & API Surface
-
-All REST routes are served under `/api/v1` with Swagger UI at `/docs` and OpenAPI 3.0 JSON at `/docs-json`.
-
-| Module | Route Prefix | Auth / Access Model | Core Capabilities |
+| Domain | Route Prefix | Auth Model | Scope |
 | --- | --- | --- | --- |
-| **Health** | `/health` | 1 `@IsPublic()` | Application liveness probe. |
-| **Auth** | `/auth` | 7 `@IsPublic()`, 3 `@SkipPermission()` | Email OTP registration, Device-bound JWT login & Refresh Token Rotation, Google OAuth 2.0, password recovery, 2FA TOTP. |
-| **Profile** | `/profile` | 3 `@SkipPermission()` | Self-service profile read/update and password change with active-account checks. |
-| **Users** | `/users` | 5 RBAC (`USERS`) | Live-DB Admin hierarchy enforcement, self-modification guard, atomic token revocation. |
-| **Roles & Permissions** | `/roles`, `/permissions` | 10 RBAC (`ROLES`, `PERMISSIONS`) | Dynamic RBAC catalog management with base-role protection (`ADMIN`, `CLIENT`, `SELLER`). |
-| **Languages** | `/languages` | 5 RBAC (`LANGUAGES`) | Natural-key language catalog (`en`, `vi`) powering `nestjs-i18n` (`?lang=`, `Accept-Language`, `all`). |
-| **Media** | `/media` | 2 `@SkipPermission()`, 1 `@IsPublic()` | Multi-image upload (max 5 x 5 MB), AWS S3 with local disk fallback (`upload/`), 60s presigned PUT URLs, path-traversal protection. |
-| **Brands & Translations** | `/brands`, `/brand-translations` | 2 `@IsPublic()`, 7 RBAC | Multilingual brand catalog and transactional cascade soft-delete. |
-| **Categories & Translations** | `/categories`, `/category-translations` | 2 `@IsPublic()`, 7 RBAC | 2-level category hierarchy with depth guards and 4-step transactional cascade soft-delete. |
-| **Products, SKUs & Translations** | `/products`, `/manage-product/products`, `/product-translations` | 2 `@IsPublic()`, 9 RBAC | Multilingual storefront filtering/sorting, OOM-guarded variant-to-SKU validation, `FOR UPDATE` 3-way SKU sync preserving `sku.id`, 3-step cascade soft-delete, cross-shop hijack protection. |
-| **Cart** | `/cart` | 4 RBAC (`CART`) | 2-step shop-grouped pagination (0 N+1), `pg_advisory_xact_lock` concurrency safety, self-purchase block, same-product SKU switching with atomic auto-merge, bulk delete. |
-| **Orders & Manage Orders** | `/orders`, `/manage-orders` | 7 RBAC (`ORDERS`: 4, `MANAGE-ORDERS`: 3) | Atomic multi-shop checkout, frozen `ProductSKUSnapshot`, synchronized session cancellation on `PENDING_PAYMENT`, strict seller/admin order lifecycle state machine. |
-| **Payments & SePay Webhook** | `/payment` | 1 RBAC (`PAYMENT`), 1 `@IsPublic()` + API Key | QR payment session detail (`GET /:paymentId`), SePay Always-ACK webhook reconciliation (`POST /receiver`), Redis/BullMQ delayed expiry (15m production TTL, configurable via env) & PostgreSQL `NOW()` sweeper. |
+| **Health** | `/health` | Public | Liveness probe (rate-limit exempt) |
+| **Auth** | `/auth` | Public / Bearer JWT | OTP registration, login, refresh rotation, Google OAuth, password reset, 2FA TOTP |
+| **Profile** | `/profile` | Bearer JWT | Self-service profile read/update and password change |
+| **Users** | `/users` | Bearer JWT + RBAC | Admin user management, role hierarchy guards, transactional token revocation |
+| **Roles & Permissions** | `/roles`, `/permissions` | Bearer JWT + RBAC | Dynamic RBAC catalog CRUD with base-role protection |
+| **Languages** | `/languages` | Bearer JWT + RBAC | Language catalog (`en`, `vi`) backing translated entities |
+| **Media** | `/media` | Bearer JWT / Public | Multi-image upload (S3 or local disk), 60s presigned PUT URLs, static serving |
+| **Brands** | `/brands`, `/brand-translations` | Public / Bearer JWT + RBAC | Multilingual brand catalog and transactional cascade soft-delete |
+| **Categories** | `/categories`, `/category-translations` | Public / Bearer JWT + RBAC | 2-level category tree with depth guards and cascade soft-delete |
+| **Products & SKUs** | `/products`, `/manage-product/products`, `/product-translations` | Public / Bearer JWT + RBAC | Storefront filtering/sorting, variant-to-SKU sync preserving SKU IDs, shop ownership guards |
+| **Cart** | `/cart` | Bearer JWT + RBAC | Shop-grouped pagination, self-purchase block, SKU switch auto-merge, bulk delete |
+| **Orders** | `/orders`, `/manage-orders` | Bearer JWT + RBAC | Atomic multi-shop checkout, frozen SKU snapshots, synchronized cancellation, seller/admin lifecycle |
+| **Payments & SePay Webhook** | `/payment` | Bearer JWT + RBAC / API Key Header | QR payment session polling (`GET /:paymentId`) and SePay Always-ACK webhook (`POST /receiver`) |
 
-### Roadmap
+<details>
+<summary><strong>API Response & Error Contract</strong></summary>
 
-- **Product Reviews & Media:** Verified `DELIVERED`-order reviews (`@@unique([orderId, productId])`) with single-edit enforcement and media attachments.
-- **Realtime WebSocket & Chat:** JWT-authenticated Socket.IO gateways for instant QR payment status notifications (`buyerUserId` hook ready) and 1-to-1 Buyer-Seller messaging.
-- **Scheduled Maintenance Jobs:** Cron triggers for the expired-payment sweeper and expired OTP/refresh-token cleanup.
+Standard JSON responses wrap controller output after Zod field stripping (webhooks opt out to return top-level `{ "success": true, "status": "...", "message": "..." }`):
 
----
+```json
+{
+  "statusCode": 200,
+  "message": "API is healthy",
+  "data": {
+    "status": "ok",
+    "app": "Ecommerce API NestJS",
+    "environment": "development",
+    "uptime": 42
+  },
+  "timestamp": "2026-12-14T08:00:00.000Z"
+}
+```
+
+Errors return normalized `Error.<Key>` codes for client-side translation (`429` responses also include `Retry-After` in seconds):
+
+```json
+{
+  "statusCode": 429,
+  "message": "Error.TooManyRequests",
+  "path": "/api/v1/auth/otp",
+  "timestamp": "2026-12-14T08:00:00.000Z"
+}
+```
+
+</details>
+
+## Design Trade-offs & Current Limitations
+
+- **Fixed-window rate limiting:** Chosen for minimal Redis memory and single-script simplicity; allows up to a `2x` burst across window boundaries compared to a sliding-window counter.
+- **Live database RBAC per protected request:** Prioritizes immediate role/permission revocation over latency; Redis permission caching with explicit invalidation and benchmarking is planned next.
+- **Currency storage (`Float` / `INT4`):** Product/snapshot prices currently use `Float` and transaction amounts use `Int` (`INT4`) for MVP speed; production financial workloads should migrate to `BigInt` minor units or `NUMERIC`.
+- **Observability, scheduling, and load benchmarks:** Core queries are checked with `EXPLAIN` (`Index Scan`), while 50k-row `EXPLAIN (ANALYZE, BUFFERS)` + `k6` load testing, structured Pino logging, `@Cron` wiring for the payment sweeper and expired token cleanup, a multi-stage `Dockerfile`, and GitHub Actions CI are upcoming milestones.
+
+## Quick Start
+
+Requires **Node.js >= 20**, **npm >= 10**, and **Docker / Docker Compose**. External providers (Resend, AWS S3, Google OAuth) have built-in local fallbacks, so no third-party API keys are required to run locally.
+
+```bash
+npm install
+cp .env.example .env
+docker compose up -d
+npm run prisma:generate
+npm run db:setup:dev
+npm run start:dev
+```
+
+Endpoints once running: `http://localhost:3000/api/v1/health`, `http://localhost:3000/docs`, `http://localhost:3000/docs-json`.
+
+Pre-seeded local accounts from `npm run prisma:seed:dev` (blocked in `production`; default password `Dev@123456`):
+- `seller1@dev.ecommerce.local` / `seller2@dev.ecommerce.local` (`SELLER`, `ACTIVE` — two distinct shops for multi-vendor & cross-shop ownership flows)
+- `client1@dev.ecommerce.local` (`CLIENT`, `ACTIVE`) and `inactive@dev.ecommerce.local` (`CLIENT`, `INACTIVE`)
 
 ## Tech Stack
 
 | Layer | Technologies |
 | --- | --- |
-| **Framework & Language** | NestJS 11, Node.js, TypeScript 5.7 |
-| **Database & ORM** | PostgreSQL 16 (Docker Compose), Prisma ORM 6, `prisma-json-types-generator` |
-| **Queue & Messaging** | Redis 7 (`redis:7-alpine` with AOF persistence), BullMQ (`@nestjs/bullmq` v11, `bullmq`, `ioredis`) |
-| **Validation & OpenAPI** | Zod, `nestjs-zod` v5 (`cleanupOpenApiDoc`), `@nestjs/swagger` v11 |
-| **Auth & Security** | `@nestjs/jwt` v11, `@nestjs/throttler` v6, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), `helmet` |
-| **External Services** | Resend (transactional OTP email), AWS S3 SDK v3 (with local disk fallback) |
-| **Internationalization** | `nestjs-i18n` (database translations + normalized `Error.<Key>` contract) |
-| **Testing & Tooling** | Jest, Supertest, ESLint v9, Prettier |
-
----
-
-## Project Structure
-
-```text
-Ecommerce-API-NestJS/
-├── docker-compose.yml              # Local PostgreSQL 16 + Redis 7 (AOF enabled)
-├── .env.example                    # Environment configuration template
-├── prisma/
-│   ├── schema.prisma               # 24 models and 6 enums
-│   ├── migrations/                 # SQL migrations (including 9 Partial Unique Indexes)
-│   ├── seed.ts                     # System seed: base roles (ADMIN, CLIENT, SELLER), Admin, en/vi languages
-│   ├── seed-dev.ts                 # Idempotent non-production catalog seed CLI (supports --reset)
-│   └── seeds/                      # Seed fixtures, Zod/SKU validator, and scoped reset engine
-├── scripts/
-│   └── sync-permissions.ts         # CLI scanner syncing protected routes into Permission & ADMIN role
-├── src/
-│   ├── main.ts                     # Bootstrap: Helmet, CORS, Global Prefix, Swagger, Shutdown Hooks
-│   ├── app.module.ts               # Root module: I18n, BullMQ, Global Pipe/Interceptors/Filter/Guard
-│   ├── app.controller.ts           # Health endpoint (GET /api/v1/health)
-│   ├── common/                     # HTTP layer: decorators, guards, exception filter, transform interceptor
-│   ├── i18n/                       # Localization dictionaries (en, vi)
-│   ├── shared/                     # Global SharedModule: env/redis config, constants, DTOs, shared repos & services
-│   └── modules/                    # Domain feature modules
-│       ├── auth/
-│       ├── brand/
-│       ├── brand-translation/
-│       ├── cart/
-│       ├── category/
-│       ├── category-translation/
-│       ├── languages/
-│       ├── media/
-│       ├── order/
-│       ├── payment/
-│       ├── permissions/
-│       ├── product/
-│       ├── product-translation/
-│       ├── profile/
-│       ├── roles/
-│       └── user/
-└── test/                           # End-to-End test suites (Supertest against live PostgreSQL + Redis)
-```
-
----
-
-## Quick Start
-
-### 1. Prerequisites
-
-- **Node.js** `>= 20.x` (recommended `v22` or `v24 LTS`)
-- **npm** `>= 10.x`
-- **Docker** and **Docker Compose**
-
-### 2. Setup & Run Locally
-
-```bash
-# 1. Clone and install dependencies
-npm install
-
-# 2. Configure environment variables
-cp .env.example .env
-
-# 3. Start PostgreSQL 16 and Redis 7 containers
-docker compose up -d
-
-# 4. Generate Prisma Client, apply migrations, seed system/dev data, and sync 55 RBAC permissions
-npm run prisma:generate
-npm run db:setup:dev
-
-# 5. Start the development server
-npm run start:dev
-```
-
-Once running:
-
-- **Health Check:** `http://localhost:3000/api/v1/health`
-- **Swagger UI:** `http://localhost:3000/docs`
-- **OpenAPI JSON:** `http://localhost:3000/docs-json`
-
-### 3. Pre-seeded Development Accounts
-
-Generated by `npm run prisma:seed:dev` (blocked when `NODE_ENV=production`; default password `Dev@123456`):
-
-| Role | Email | Status | Purpose |
-| --- | --- | --- | --- |
-| `SELLER` | `seller1@dev.ecommerce.local` | `ACTIVE` | Shop 1 (`TechNova Official`), owns 7 products + 9 product-management permissions |
-| `SELLER` | `seller2@dev.ecommerce.local` | `ACTIVE` | Shop 2 (`UrbanStyle Studio`), owns 7 products for cross-shop IDOR testing |
-| `CLIENT` | `client1@dev.ecommerce.local` | `ACTIVE` | Standard buyer account for storefront, cart, checkout, and payment flows |
-| `CLIENT` | `inactive@dev.ecommerce.local` | `INACTIVE` | Verifies `401 Error.UserNotActive` login rejection |
-
----
-
-## Environment Configuration
-
-Copy [.env.example](.env.example) to `.env`. All variables are validated at startup via Zod (`src/shared/config/env.config.ts`).
-
-### Core & Security
-
-| Variable | Required | Description | Default |
-| --- | --- | --- | --- |
-| `NODE_ENV` | No | Runtime environment (`development`, `production`, `test`) | `development` |
-| `PORT` | No | HTTP server port | `3000` |
-| `APP_NAME` | No | Display name in Swagger, emails, and health check | `Ecommerce API NestJS` |
-| `API_PREFIX` | No | Global route prefix | `api/v1` |
-| `TRUST_PROXY` | No | Express `trust proxy` hop count (`0` to disable when exposed directly; `1` behind a single reverse proxy) | `1` |
-| `DATABASE_URL` | **Yes** | PostgreSQL connection URL for Prisma | — |
-| `ACCESS_TOKEN_SECRET` | **Yes** | JWT Access Token signing secret (`>= 16` chars) | — |
-| `ACCESS_TOKEN_EXPIRES_IN` | No | Access Token TTL | `15m` |
-| `REFRESH_TOKEN_SECRET` | **Yes** | JWT Refresh Token signing secret (`>= 16` chars) | — |
-| `REFRESH_TOKEN_EXPIRES_IN` | No | Refresh Token TTL | `7d` |
-| `OTP_EXPIRES_IN` | No | Email OTP expiration window | `5m` |
-| `PREFIX_STATIC_ENDPOINT` | No | Base URL for locally served static media | `http://localhost:3000/api/v1/media/static` |
-
-### Infrastructure, Payment & Seed
-
-| Variable | Description | Default |
-| --- | --- | --- |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | PostgreSQL container configuration in [docker-compose.yml](docker-compose.yml) | `postgres` / `postgres` / `ecommerce_db` / `5432` |
-| `REDIS_PORT`, `REDIS_URL` | Redis 7 container port and BullMQ connection URL (`redis://` or `rediss://`; empty string gracefully disables queue workers) | `6379` / `redis://localhost:6379` |
-| `PAYMENT_API_KEY`, `PAYMENT_CODE_PREFIX`, `PAYMENT_EXPIRE_MS` | SePay webhook secret (`>= 16` chars; returns `503` when empty), QR transfer code prefix, and payment expiration TTL in ms | `""` / `DH` / `86400000` (24h dev/test default; set `900000` for 15m in production) |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE_NUMBER` | Default Admin account created by [prisma/seed.ts](prisma/seed.ts) | `Admin` / `admin@ecommerce.local` / `Admin@123456` / `0900000000` |
-| `DEV_SEED_PASSWORD` | Shared password for dev accounts created by [prisma/seed-dev.ts](prisma/seed-dev.ts) | `Dev@123456` |
-
-### Optional Integrations (Local Fallbacks Built In)
-
-| Variables | Fallback Behavior When Unset |
-| --- | --- |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Logs OTP codes to the server console instead of calling the Resend API. |
-| `S3_BUCKET_NAME`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Stores uploaded images locally in `upload/`; presigned PUT endpoint returns `503 Error.S3NotConfigured`. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_CLIENT_REDIRECT_URI` | Required only when testing the Google OAuth 2.0 redirect flow. |
-
----
+| **Runtime & Framework** | NestJS 11, TypeScript 5.7, Express, Helmet |
+| **Database & ORM** | PostgreSQL 16 (`docker-compose.yml`), Prisma 6 |
+| **Queue & Rate Limiting** | Redis 7 (`--appendonly yes`), BullMQ (`ioredis`), `@nestjs/throttler` with custom Lua storage |
+| **Validation & OpenAPI** | Zod, `nestjs-zod`, `@nestjs/swagger` |
+| **Auth & Integrations** | `@nestjs/jwt`, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), Resend, AWS S3 SDK v3 |
+| **i18n** | `nestjs-i18n` (`?lang=` / `Accept-Language` resolution + dictionaries), PostgreSQL translation tables, and normalized `Error.<Key>` error codes |
+| **Testing & Quality** | Jest, Supertest, ESLint v9, Prettier |
 
 ## Testing & Verification
 
+E2E suites execute directly against live Docker PostgreSQL 16 and Redis 7 containers without bypassing guards, covering concurrent stock oversell, AB-BA cancel/webhook deadlocks, duplicate webhook storms, BullMQ delayed expiration, rate-limit bursts, and unreachable-Redis fallback.
+
+> Stop any running `npm run start:dev` or `npm run start:prod` server before executing `npm run test:e2e`, otherwise local workers connected to the same Redis instance will compete for jobs on the `payment` queue.
+
 ```bash
-# Static checks & production build
+npx tsc --noEmit
 npm run format:check
 npm run lint
 npm run build
-
-# Unit tests (36 suites / 524 tests)
 npm test
-
-# End-to-End tests against live PostgreSQL 16 + Redis 7 (14 suites / 128 tests)
-npm run test:e2e
-
-# Verify zero leaked handles on BullMQ / RedisThrottlerStorage / Prisma shutdown
 npm run test:e2e -- --detectOpenHandles
-
-# Preview RBAC route synchronization without mutating the database
 npm run permissions:sync -- --dry-run
 ```
 
----
+<details>
+<summary><strong>Environment Variables (.env.example)</strong></summary>
 
-## Available Scripts
+Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 
-| Command | Description |
+| Variable | Required | Notes & Default |
+| --- | --- | --- |
+| `NODE_ENV`, `PORT`, `APP_NAME`, `API_PREFIX` | No | `development`, `3000`, `Ecommerce API NestJS`, `api/v1` |
+| `TRUST_PROXY` | No | Integer hop count (`0` direct exposure, `1` behind one proxy); default `1` |
+| `DATABASE_URL` | Yes | PostgreSQL connection string for Prisma |
+| `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET` | Yes | Signing secrets (`>= 16` chars); TTLs default to `15m` / `7d` |
+| `REDIS_PORT`, `REDIS_URL` | No | Default `6379` / `redis://localhost:6379`; empty string disables BullMQ workers and uses in-memory rate limiting |
+| `PAYMENT_API_KEY`, `PAYMENT_CODE_PREFIX`, `PAYMENT_EXPIRE_MS` | No | Webhook secret (`>= 16` chars, `503` if empty), prefix `DH`, TTL default `86400000` (24h dev; set `900000` for 15m prod) |
+| `OTP_EXPIRES_IN`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | No | Default `5m`; empty `RESEND_API_KEY` logs OTPs to console |
+| `PREFIX_STATIC_ENDPOINT`, `S3_*` | No | Local static base URL; empty `S3_*` falls back to `upload/` disk storage |
+| `GOOGLE_CLIENT_*`, `GOOGLE_REDIRECT_URI` | No | Required only for Google OAuth 2.0 redirect testing |
+| `ADMIN_*`, `DEV_SEED_PASSWORD` | No | Initial admin seed credentials (`prisma/seed.ts`) and dev fixture password (`prisma/seed-dev.ts`) |
+
+</details>
+
+<details>
+<summary><strong>Available npm Scripts (package.json)</strong></summary>
+
+| Script | Purpose |
 | --- | --- |
-| `npm run start:dev` | Start NestJS in watch mode |
-| `npm run build` | Compile TypeScript into `dist/` |
-| `npm run start:prod` | Run compiled production build (`node dist/src/main`) |
-| `npm run format` | Format `src/`, `test/`, `scripts/`, and `prisma/` with Prettier |
-| `npm run format:check` | Verify Prettier formatting without modifying files |
-| `npm run lint` | Run ESLint with auto-fix across the codebase |
-| `npm test` | Run Jest unit test suites |
-| `npm run test:cov` | Run unit tests with coverage report |
-| `npm run test:e2e` | Run Supertest E2E suites sequentially (`maxWorkers: 1`) |
-| `npm run prisma:generate` | Generate Prisma Client from [prisma/schema.prisma](prisma/schema.prisma) |
-| `npm run prisma:migrate` | Create and apply PostgreSQL migrations (`prisma migrate dev`) |
-| `npm run prisma:seed` | Run idempotent system seed (base roles, Admin, `en`/`vi` languages) |
-| `npm run prisma:seed:dev` | Seed idempotent development catalog (non-production only) |
-| `npm run prisma:seed:dev:reset` | Reset dev-seeded records safely (preserving manual data) and re-seed |
-| `npm run db:setup:dev` | Run `prisma:migrate` -> `prisma:seed` -> `permissions:sync` -> `prisma:seed:dev` |
-| `npm run prisma:studio` | Open Prisma Studio database browser |
-| `npm run permissions:sync` | Sync protected controller routes to `Permission` table and attach to `ADMIN` |
+| `npm run start:dev` / `npm run build` / `npm run start:prod` | Watch dev server, compile to `dist/`, run `node dist/src/main` |
+| `npm run format` / `npm run format:check` / `npm run lint` | Prettier formatting and ESLint static analysis |
+| `npm test` / `npm run test:cov` / `npm run test:e2e` | Unit tests, coverage report, and sequential live-container E2E tests (`maxWorkers: 1`) |
+| `npm run prisma:generate` / `npm run prisma:migrate` / `npm run prisma:studio` | Prisma Client codegen, migrations, and DB viewer |
+| `npm run prisma:seed` / `npm run prisma:seed:dev` / `npm run prisma:seed:dev:reset` | Idempotent system seed, dev catalog seed (blocked in `production`), and scoped reset |
+| `npm run permissions:sync` / `npm run db:setup:dev` | Sync controller routes to RBAC permissions; full local migrate + seed + sync bootstrap |
+
+</details>
