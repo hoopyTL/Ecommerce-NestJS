@@ -8,9 +8,9 @@
   <img src="https://img.shields.io/static/v1?label=Redis&message=7&color=DC382D&style=flat&logo=redis&logoColor=white" alt="Redis 7" />
 </p>
 
-Multi-vendor e-commerce REST API built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, live database-backed RBAC, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
+Multi-vendor e-commerce REST API built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, Pino, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, two-tier Redis-cached dynamic RBAC with instant revocation, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
 
-**Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, and global Redis rate limiting. **In progress:** verified product reviews, WebSocket notifications/chat, scheduled cleanup jobs, load benchmarks, and CI.
+**Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI and two-tier Redis caching, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, global Redis rate limiting, structured Pino logging with `X-Request-Id` tracing across HTTP/BullMQ, scheduled maintenance cron jobs, S3-backed demo seed, and 50k Zipf SQL/`k6` benchmarks. **In progress:** verified product reviews, WebSocket notifications/chat, container image, and CI.
 
 ## How Core Flows Work
 
@@ -23,8 +23,8 @@ Incoming SePay bank-transfer webhooks are verified in constant time using SHA-25
 ### Rate Limiting & Graceful Degradation
 Per-IP rate limiting runs before JWT authentication so abusive traffic is rejected before signature verification or RBAC queries. Express `TRUST_PROXY` requires an explicit hop count (`0`, `1`, or `N`) so clients cannot bypass limits by spoofing `X-Forwarded-For`, while IPv4-mapped IPv6 addresses are normalized to share one bucket. Redis executes an atomic Lua fixed-window script with block-duration support under a `250ms` timeout; on Redis errors or timeouts, a `2s` cooldown circuit breaker with single-flight recovery probing falls back to a bounded in-memory map (`10,000` keys) while exempting health probes, payment webhooks, and static assets.
 
-### Dynamic RBAC & Data Integrity
-Protected controller routes are scanned from NestJS metadata and synchronized into PostgreSQL permissions via CLI, then checked live against active user and role records on every request so revocations take effect immediately. Private cross-tenant lookups return `404` rather than `403` to prevent resource enumeration. Soft-deleted records use PostgreSQL partial unique indexes (`WHERE "deletedAt" IS NULL`) so natural keys (emails, role/permission routes, translations, active SKU values) can be cleanly reused.
+### Dynamic RBAC, Two-Tier Caching & Data Integrity
+Protected controller routes are scanned from NestJS metadata and synchronized into PostgreSQL permissions via CLI. Every protected request checks live authority without trusting JWT `roleId`, backed by a two-tier Redis cache (`rbac:user:{userId}` 60s + `rbac:role:{roleId}` 300s) with negative caching, post-commit invalidation on User/Role/Permission/CLI mutations, and a circuit-breaker fallback to PostgreSQL so revocations take effect immediately. Private cross-tenant lookups return `404` rather than `403` to prevent resource enumeration, and soft-deleted records use PostgreSQL partial unique indexes (`WHERE "deletedAt" IS NULL`) so natural keys can be cleanly reused.
 
 ## Request Pipeline
 
@@ -38,7 +38,7 @@ flowchart TB
     SkipCheck -- "No" --> RL["Global Rate Limiter\n(Per-IP, runs before Auth)"]
     RL <--> RLRedis[("Redis 7 Atomic Lua\n250ms timeout -> 2s cooldown\n-> bounded RAM fallback")]
     RL -- "Limit exceeded (429)" --> Filter["Global Exception Filter\n(Normalized Error.<Key>)"]
-    RL -- "Allowed" --> AuthGuard["AccessTokenGuard\n(JWT + Live DB RBAC)"]
+    RL -- "Allowed" --> AuthGuard["AccessTokenGuard\n(JWT + 2-Tier Redis RBAC -> PG Fallback)"]
     SkipCheck -- "Yes" --> AuthGuard
 
     AuthGuard -- "Webhook route" --> ApiKeyGuard["PaymentAPIKeyGuard\n(SHA-256 constant-time)"]
@@ -107,12 +107,27 @@ Errors return normalized `Error.<Key>` codes for client-side translation (`429` 
 
 </details>
 
+## Performance & Reliability
+
+Measured locally against `NODE_ENV=production node dist/src/main` on Apple M1 Pro (32 GiB RAM), Docker PostgreSQL 16 + Redis 7, 50k Zipf-skewed products (100k SKUs, 100k translations), and `k6` Open-Model (`constant-arrival-rate`, `dropped_iterations == 0`, `AppThrottlerGuard` enabled via RFC 5737 `X-Forwarded-For`):
+
+| Benchmark | Before | After | Key Impact |
+| --- | --- | --- | --- |
+| **Storefront Default Listing** (`EXPLAIN`, 50k rows) | `14.54 ms` (`Seq Scan`, `1,794` buffers) | `0.11 ms` (`Index Scan`, `13` buffers) | **137x faster** SQL |
+| **Multilingual `ILIKE` Search** (`EXPLAIN`, 50k + 100k) | `175.88 ms` (`4,249` buffers) | `6.96 ms` (`pg_trgm` GIN) | **25.3x faster** SQL |
+| **Catalog Mixed Load** (`k6`, `40 req/s` steady) | `p95 = 101.88 ms`, PG CPU `159–178%` | `p95 = 53.61 ms`, PG CPU `35–65%` | **-47.4% P95**, ~3x lower DB CPU |
+| **Protected Endpoint RBAC** (`k6`, `150 req/s`, `386f268` vs `HEAD`) | `3,299` RBAC SQL calls (`479.4 ms`), `p95 = 10.89 ms` | `106` warm-up calls (`8.95 ms`, `0` steady), `p95 = 9.08 ms` | **-96.8% RBAC SQL calls** |
+| **Flash Sale Oversell Stress** (`200` buyers -> `50` stock) | — | `50` `201` / `150` `400` / `0` `5xx` / `0` oversold | `82.54%` `SKU` HOT updates |
+
+Full methodology, per-query `EXPLAIN (ANALYZE, BUFFERS)` breakdowns, and honest local-host caveats are documented in [perf/BENCHMARK_REPORT.md](perf/BENCHMARK_REPORT.md).
+
 ## Design Trade-offs & Current Limitations
 
 - **Fixed-window rate limiting:** Chosen for minimal Redis memory and single-script simplicity; allows up to a `2x` burst across window boundaries compared to a sliding-window counter.
-- **Live database RBAC per protected request:** Prioritizes immediate role/permission revocation over latency; Redis permission caching with explicit invalidation and benchmarking is planned next.
+- **Exact `COUNT(*)` & offset pagination on large catalogs:** Indexed `findMany` runs in `0.06–6.75 ms` on 50k products, but exact `COUNT(*)` (`3.5–46.9 ms`) and deep `OFFSET 20000` (`12.0 ms`) remain linear in matched rows; cursor pagination or cached/estimated totals are recommended beyond 50k rows.
+- **Single-instance maintenance cron mutex:** Payment expiry sweeping (`*/5 * * * *`) and hourly expired token cleanup use independent in-memory locks; horizontal scaling to multiple API replicas should upgrade these locks to PostgreSQL `pg_try_advisory_lock`.
 - **Currency storage (`Float` / `INT4`):** Product/snapshot prices currently use `Float` and transaction amounts use `Int` (`INT4`) for MVP speed; production financial workloads should migrate to `BigInt` minor units or `NUMERIC`.
-- **Observability, scheduling, and load benchmarks:** Core queries are checked with `EXPLAIN` (`Index Scan`), while 50k-row `EXPLAIN (ANALYZE, BUFFERS)` + `k6` load testing, structured Pino logging, `@Cron` wiring for the payment sweeper and expired token cleanup, a multi-stage `Dockerfile`, and GitHub Actions CI are upcoming milestones.
+- **Upcoming work:** Verified product reviews, WebSocket notifications/chat, multi-stage `Dockerfile`, and GitHub Actions CI.
 
 ## Quick Start
 
@@ -139,11 +154,12 @@ Pre-seeded local accounts from `npm run prisma:seed:dev` (blocked in `production
 | --- | --- |
 | **Runtime & Framework** | NestJS 11, TypeScript 5.7, Express, Helmet |
 | **Database & ORM** | PostgreSQL 16 (`docker-compose.yml`), Prisma 6 |
-| **Queue & Rate Limiting** | Redis 7 (`--appendonly yes`), BullMQ (`ioredis`), `@nestjs/throttler` with custom Lua storage |
+| **Queue, Cache & Rate Limiting** | Redis 7 (`--appendonly yes`), BullMQ (`ioredis`), two-tier RBAC cache, `@nestjs/throttler` with custom Lua storage |
+| **Observability & Scheduling** | `nestjs-pino` (structured JSON, redaction, `X-Request-Id` AsyncLocalStorage tracing), `@nestjs/schedule` cron jobs |
 | **Validation & OpenAPI** | Zod, `nestjs-zod`, `@nestjs/swagger` |
 | **Auth & Integrations** | `@nestjs/jwt`, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), Resend, AWS S3 SDK v3 |
 | **i18n** | `nestjs-i18n` (`?lang=` / `Accept-Language` resolution + dictionaries), PostgreSQL translation tables, and normalized `Error.<Key>` error codes |
-| **Testing & Quality** | Jest, Supertest, ESLint v9, Prettier |
+| **Testing & Performance** | Jest, Supertest, `k6` (Open-Model), `pg_stat_statements`, ESLint v9, Prettier |
 
 ## Testing & Verification
 
@@ -169,11 +185,11 @@ Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 | Variable | Required | Notes & Default |
 | --- | --- | --- |
 | `NODE_ENV`, `PORT`, `APP_NAME`, `API_PREFIX` | No | `development`, `3000`, `Ecommerce API NestJS`, `api/v1` |
-| `TRUST_PROXY` | No | Integer hop count (`0` direct exposure, `1` behind one proxy); default `1` |
+| `TRUST_PROXY`, `LOG_LEVEL` | No | `TRUST_PROXY` integer hop count (default `1`); `LOG_LEVEL` optional Pino override |
 | `DATABASE_URL` | Yes | PostgreSQL connection string for Prisma |
 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET` | Yes | Signing secrets (`>= 16` chars); TTLs default to `15m` / `7d` |
-| `REDIS_PORT`, `REDIS_URL` | No | Default `6379` / `redis://localhost:6379`; empty string disables BullMQ workers and uses in-memory rate limiting |
-| `PAYMENT_API_KEY`, `PAYMENT_CODE_PREFIX`, `PAYMENT_EXPIRE_MS` | No | Webhook secret (`>= 16` chars, `503` if empty), prefix `DH`, TTL default `86400000` (24h dev; set `900000` for 15m prod) |
+| `REDIS_PORT`, `REDIS_URL` | No | Default `6379` / `redis://localhost:6379`; empty string disables BullMQ workers and falls back cleanly |
+| `PAYMENT_API_KEY`, `PAYMENT_CODE_PREFIX`, `PAYMENT_EXPIRE_MS` | No | Webhook secret (`>= 16` chars, `503` if empty), prefix `DH`, TTL default `900000` (15m) |
 | `OTP_EXPIRES_IN`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | No | Default `5m`; empty `RESEND_API_KEY` logs OTPs to console |
 | `PREFIX_STATIC_ENDPOINT`, `S3_*` | No | Local static base URL; empty `S3_*` falls back to `upload/` disk storage |
 | `GOOGLE_CLIENT_*`, `GOOGLE_REDIRECT_URI` | No | Required only for Google OAuth 2.0 redirect testing |
@@ -190,7 +206,9 @@ Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 | `npm run format` / `npm run format:check` / `npm run lint` | Prettier formatting and ESLint static analysis |
 | `npm test` / `npm run test:cov` / `npm run test:e2e` | Unit tests, coverage report, and sequential live-container E2E tests (`maxWorkers: 1`) |
 | `npm run prisma:generate` / `npm run prisma:migrate` / `npm run prisma:studio` | Prisma Client codegen, migrations, and DB viewer |
-| `npm run prisma:seed` / `npm run prisma:seed:dev` / `npm run prisma:seed:dev:reset` | Idempotent system seed, dev catalog seed (blocked in `production`), and scoped reset |
+| `npm run prisma:seed` / `prisma:seed:dev` / `prisma:seed:demo` | System seed, dev fixture seed (blocked in `production`), and S3 showcase seed (`-- --confirm-demo`) |
+| `npm run prisma:seed:perf` / `prisma:seed:perf:clean` | 50k Zipf benchmark dataset generator and scoped cleanup + `VACUUM ANALYZE` (blocked in `production`) |
+| `npm run perf:pg:init` / `perf:k6:prepare` / `perf:k6:verify-flash-sale` | Enable `pg_stat_statements`, prepare `k6` runtime fixtures, and verify Flash Sale DB invariants |
 | `npm run permissions:sync` / `npm run db:setup:dev` | Sync controller routes to RBAC permissions; full local migrate + seed + sync bootstrap |
 
 </details>
