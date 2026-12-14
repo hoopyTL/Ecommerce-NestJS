@@ -8,9 +8,9 @@ Designed around real-world multi-tenant commerce constraints: dynamic database-b
 | --- | --- |
 | **Modules & Routes** | 16 feature modules · **55** dynamic RBAC routes (auto-synced via CLI) |
 | **Database Schema** | 24 Prisma models · 6 enums · **9** PostgreSQL Partial Unique Indexes |
-| **Unit Tests** | **34** suites · **509** passing tests (Jest) |
-| **End-to-End Tests** | **13** suites · **123** passing tests against live PostgreSQL 16 + Redis 7 (`0` open handles) |
-| **Concurrency Coverage** | **15** real `Promise.all` concurrency E2E test cases across Product, Cart, Order & Payment (oversell, AB-BA deadlock, webhook storms, cross-actor cancellation) |
+| **Unit Tests** | **36** suites · **524** passing tests (Jest) |
+| **End-to-End Tests** | **14** suites · **128** passing tests against live PostgreSQL 16 + Redis 7 (`0` open handles) |
+| **Concurrency Coverage** | **16** real `Promise.all` concurrency E2E test cases across Product, Cart, Order, Payment & Rate Limiter (oversell, AB-BA deadlock, webhook storms, cross-actor cancellation, atomic Lua rate limiting) |
 
 ---
 
@@ -20,11 +20,12 @@ Every HTTP request flows through a strict layered pipeline (`Controller -> Servi
 
 ```mermaid
 flowchart TB
-    Client["Web / Mobile Client / Swagger"] --> MW["Express + Helmet (CORP) + CORS + Prefix /api/v1"]
+    Client["Web / Mobile Client / Swagger"] --> MW["Express (trust proxy) + Helmet (CORP) + CORS + Prefix /api/v1"]
     SePay["Payment Gateway (SePay Webhook)"] --> MW
 
     MW --> I18n["I18nModule (?lang= -> Accept-Language -> en)"]
-    I18n --> Auth{"Auth & Access Guard"}
+    I18n --> Throttle["AppThrottlerGuard (Redis Lua + Bounded In-Memory Fallback)"]
+    Throttle --> Auth{"Auth & Access Guard"}
     Auth -- "RBAC / JWT" --> Guard1["AccessTokenGuard (Live PostgreSQL RBAC)"]
     Auth -- "Webhook @IsPublic()" --> Guard2["PaymentAPIKeyGuard (SHA-256 + timingSafeEqual)"]
 
@@ -33,7 +34,7 @@ flowchart TB
     Pipe --> App["Controller -> Service -> Repository"]
 
     App <--> PG[("PostgreSQL 16\nPrisma 6 · $transaction · Row/Advisory Locks")]
-    App -. "Post-commit Strategy C\n(fail-fast Producer)" .-> Redis[("Redis 7 + BullMQ\nDelayed Expiry Queue")]
+    App -. "Post-commit best-effort\n(fail-fast Producer)" .-> Redis[("Redis 7 + BullMQ\nDelayed Expiry Queue")]
     Redis --> Worker["PaymentConsumer Worker\n(enableOfflineQueue: true)"]
     Worker --> PG
     App <--> Ext["Resend · Google OAuth · AWS S3 (or Local Disk)"]
@@ -50,12 +51,13 @@ flowchart TB
   - Unified `pg_advisory_xact_lock` per `userId` serializes Cart mutations (`POST`/`PUT`/`POST /cart/delete`) and multi-shop Checkout without race conditions.
   - Multi-SKU checkout sorts SKUs deterministically (`skuId ASC`), performs atomic conditional stock decrements (`WHERE stock >= qty`), and rolls back the entire transaction on any stock shortage.
   - A single shared lock hierarchy (`Payment FOR UPDATE -> Orders ORDER BY id ASC FOR UPDATE -> SKU skuId ASC`) in `SharedPaymentRepository` eliminates AB-BA deadlocks across Buyer cancellation, Admin cancellation, SePay webhook processing, BullMQ Worker expiry, and Sweeper cleanup with zero circular dependencies (`0` `forwardRef`).
-- **Payment Webhook Integrity & Dual-Write Resilience:**
+- **Payment Webhook Integrity & Post-Commit Queue Resilience:**
   - Constant-time API key verification (`PaymentAPIKeyGuard`) hashes both secrets with SHA-256 to fixed 32-byte digests before `crypto.timingSafeEqual`, preventing timing attacks, length oracles, and `RangeError` `500` crashes.
   - Atomic webhook deduplication via PostgreSQL Partial Unique Index `("gateway", "externalId") WHERE "externalId" IS NOT NULL` (`P2002 -> ALREADY_PROCESSED`), while keeping `referenceNumber` non-unique (`"" -> null`).
   - Forward-compatible webhook ingestion captures raw JSON (`req.body`) for audit logging before Zod strips unknown fields, enforces Strict Expiry inside the locked transaction, and returns Always-ACK raw JSON (`{"success": true, "status": "...", "message": "..."}`) via `@SkipTransform()` for deterministic business outcomes while rolling back and returning `5xx` on transient infrastructure errors.
-  - Strategy-C Dual-Write keeps all database transactions pure PostgreSQL and enqueues/removes BullMQ delayed expiration jobs post-commit (recommended **15 minutes / `900000` ms** in production; configurable via `PAYMENT_EXPIRE_MS`) using separated connection policies (fail-fast `enableOfflineQueue: false` + `2000ms` timeout guard + atomic Lua `queue.remove` on Producer; durable `enableOfflineQueue: true` + `moveToDelayed` + `DelayedError` on Worker), backed by a PostgreSQL `NOW()` Sweeper.
-- **Security & Multi-Tenant Isolation:**
+  - Post-commit best-effort job scheduling keeps all database transactions pure PostgreSQL and enqueues/removes BullMQ delayed expiration jobs after commit (recommended **15 minutes / `900000` ms** in production; configurable via `PAYMENT_EXPIRE_MS`) using separated connection policies (fail-fast `enableOfflineQueue: false` + `2000ms` timeout guard + atomic Lua `queue.remove` on Producer; durable `enableOfflineQueue: true` + `moveToDelayed` + `DelayedError` on Worker), backed by a PostgreSQL `NOW()` Sweeper.
+- **Security, Rate Limiting & Multi-Tenant Isolation:**
+  - Global Per-IP rate limiting (`AppThrottlerGuard` registered before `AccessTokenGuard`) backed by `RedisThrottlerStorage` running an atomic Redis Lua script (`INCR` + conditional `PEXPIRE` + `blockDuration`), `250ms` timeout protection, `2_000ms` cooldown with single-flight recovery probing, bounded in-memory fallback (`10_000` keys), IPv4-mapped IPv6 normalization (`::ffff:`), configurable Express `TRUST_PROXY`, normalized `429 Error.TooManyRequests` + `Retry-After` headers, tiered per-route limits (`5–20/min` on Auth/Profile/Media, `100/min` default), and `@SkipThrottle()` exemptions for `/health`, `/payment/receiver`, and `/media/static/:filename`.
   - Real-time RBAC checks `(path, method)` against live `User`, `Role`, and `Permission` records in PostgreSQL; sensitive administrative operations verify `isAdmin` directly from DB to defeat stale JWTs.
   - Anti-enumeration `404` responses protect private resources across Orders, Cart, and Payment sessions (including `shopId = null` orphan orders).
   - Refresh Token Rotation bound to `Device`, 2FA TOTP (`otpauth`), Google OAuth 2.0, and transactional refresh-token revocation on password change, deactivation, or soft-delete.
@@ -101,7 +103,7 @@ All REST routes are served under `/api/v1` with Swagger UI at `/docs` and OpenAP
 | **Database & ORM** | PostgreSQL 16 (Docker Compose), Prisma ORM 6, `prisma-json-types-generator` |
 | **Queue & Messaging** | Redis 7 (`redis:7-alpine` with AOF persistence), BullMQ (`@nestjs/bullmq` v11, `bullmq`, `ioredis`) |
 | **Validation & OpenAPI** | Zod, `nestjs-zod` v5 (`cleanupOpenApiDoc`), `@nestjs/swagger` v11 |
-| **Auth & Security** | `@nestjs/jwt` v11, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), `helmet` |
+| **Auth & Security** | `@nestjs/jwt` v11, `@nestjs/throttler` v6, `bcrypt`, `otpauth` (TOTP), `googleapis` (OAuth 2.0), `helmet` |
 | **External Services** | Resend (transactional OTP email), AWS S3 SDK v3 (with local disk fallback) |
 | **Internationalization** | `nestjs-i18n` (database translations + normalized `Error.<Key>` contract) |
 | **Testing & Tooling** | Jest, Supertest, ESLint v9, Prettier |
@@ -210,6 +212,7 @@ Copy [.env.example](.env.example) to `.env`. All variables are validated at star
 | `PORT` | No | HTTP server port | `3000` |
 | `APP_NAME` | No | Display name in Swagger, emails, and health check | `Ecommerce API NestJS` |
 | `API_PREFIX` | No | Global route prefix | `api/v1` |
+| `TRUST_PROXY` | No | Express `trust proxy` hop count (`0` to disable when exposed directly; `1` behind a single reverse proxy) | `1` |
 | `DATABASE_URL` | **Yes** | PostgreSQL connection URL for Prisma | — |
 | `ACCESS_TOKEN_SECRET` | **Yes** | JWT Access Token signing secret (`>= 16` chars) | — |
 | `ACCESS_TOKEN_EXPIRES_IN` | No | Access Token TTL | `15m` |
@@ -246,14 +249,14 @@ npm run format:check
 npm run lint
 npm run build
 
-# Unit tests (34 suites / 509 tests)
+# Unit tests (36 suites / 524 tests)
 npm test
 
-# End-to-End tests against live PostgreSQL 16 + Redis 7 (13 suites / 123 tests)
+# End-to-End tests against live PostgreSQL 16 + Redis 7 (14 suites / 128 tests)
 npm run test:e2e
 
-# Verify zero leaked handles on BullMQ / Prisma shutdown
-npx jest --config ./test/jest-e2e.json --detectOpenHandles
+# Verify zero leaked handles on BullMQ / RedisThrottlerStorage / Prisma shutdown
+npm run test:e2e -- --detectOpenHandles
 
 # Preview RBAC route synchronization without mutating the database
 npm run permissions:sync -- --dry-run
@@ -267,7 +270,7 @@ npm run permissions:sync -- --dry-run
 | --- | --- |
 | `npm run start:dev` | Start NestJS in watch mode |
 | `npm run build` | Compile TypeScript into `dist/` |
-| `npm run start:prod` | Run compiled production build (`node dist/main`) |
+| `npm run start:prod` | Run compiled production build (`node dist/src/main`) |
 | `npm run format` | Format `src/`, `test/`, `scripts/`, and `prisma/` with Prettier |
 | `npm run format:check` | Verify Prettier formatting without modifying files |
 | `npm run lint` | Run ESLint with auto-fix across the codebase |

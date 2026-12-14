@@ -1,7 +1,7 @@
 import { generateCancelPaymentJobId } from 'src/shared/constants/payment.constant'
 import { parseRedisConnectionOptions } from './redis.config'
 
-describe('Redis config & Payment queue constants (F4 Vong 1)', () => {
+describe('Redis config & Payment queue constants', () => {
   describe('generateCancelPaymentJobId', () => {
     it('returns deterministic BullMQ v5 safe jobId without colons', () => {
       const jobId = generateCancelPaymentJobId(105)

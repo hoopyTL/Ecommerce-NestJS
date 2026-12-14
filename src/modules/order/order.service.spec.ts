@@ -231,7 +231,7 @@ describe('OrderService & OrderRepo', () => {
       expect(result).toEqual(expected)
     })
 
-    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during addCancelPaymentJob', async () => {
+    it('still succeeds (post-commit best-effort) when Redis fails during addCancelPaymentJob', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       const failingQueue = {
         add: jest.fn().mockRejectedValue(new Error('Redis down')),
@@ -296,7 +296,7 @@ describe('OrderService & OrderRepo', () => {
       expect(result).toEqual(expected)
     })
 
-    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during removeCancelPaymentJob', async () => {
+    it('still succeeds (post-commit best-effort) when Redis fails during removeCancelPaymentJob', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       const failingQueue = {
         remove: jest.fn().mockRejectedValue(new Error('Redis down')),
@@ -804,7 +804,7 @@ describe('OrderService & OrderRepo', () => {
       repo = new OrderRepo(prisma, new SharedPaymentRepository(prisma))
     })
 
-    it('enforces early ownership check, one-way Payment -> Orders(id ASC) lock, Option B full-session cancel, conditional Payment=FAILED, and aggregated skuId ASC stock restore skipping null skuId', async () => {
+    it('enforces early ownership check, one-way Payment -> Orders(id ASC) lock, full-session cancel, conditional Payment=FAILED, and aggregated skuId ASC stock restore skipping null skuId', async () => {
       tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
       tx.$queryRaw.mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }]).mockResolvedValueOnce([
         { id: 101, userId: 7, shopId: 2, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 },

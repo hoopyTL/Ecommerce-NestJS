@@ -1,6 +1,7 @@
-import { OrderModule } from './modules/order/order.module'
+import { BullModule } from '@nestjs/bullmq'
 import { Module } from '@nestjs/common'
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
+import { ThrottlerModule } from '@nestjs/throttler'
 import { AcceptLanguageResolver, I18nModule, QueryResolver } from 'nestjs-i18n'
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod'
 import * as path from 'path'
@@ -8,6 +9,7 @@ import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { AccessTokenGuard } from './common/guards/access-token.guard'
+import { AppThrottlerGuard } from './common/guards/app-throttler.guard'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
 import { SharedModule } from './shared/shared.module'
 import { AuthModule } from './modules/auth/auth.module'
@@ -24,10 +26,11 @@ import { CategoryTranslationModule } from './modules/category-translation/catego
 import { ProductModule } from './modules/product/product.module'
 import { ProductTranslationModule } from './modules/product-translation/product-translation.module'
 import { CartModule } from './modules/cart/cart.module'
+import { OrderModule } from './modules/order/order.module'
 import { PaymentModule } from './modules/payment/payment.module'
-import { BullModule } from '@nestjs/bullmq'
 import { envConfig } from './shared/config/env.config'
 import { parseRedisConnectionOptions } from './shared/config/redis.config'
+import { RedisThrottlerStorage } from './shared/services/redis-throttler.storage'
 @Module({
   imports: [
     I18nModule.forRoot({
@@ -39,6 +42,20 @@ import { parseRedisConnectionOptions } from './shared/config/redis.config'
       resolvers: [{ use: QueryResolver, options: ['lang'] }, AcceptLanguageResolver],
     }),
     SharedModule,
+    ThrottlerModule.forRootAsync({
+      inject: [RedisThrottlerStorage],
+      useFactory: (redisThrottlerStorage: RedisThrottlerStorage) => ({
+        storage: redisThrottlerStorage,
+        errorMessage: 'Error.TooManyRequests',
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60_000,
+            limit: 100,
+          },
+        ],
+      }),
+    }),
     AuthModule,
     LanguageModule,
     PermissionModule,
@@ -81,6 +98,10 @@ import { parseRedisConnectionOptions } from './shared/config/redis.config'
     {
       provide: APP_FILTER,
       useClass: HttpExceptionFilter,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
     },
     {
       provide: APP_GUARD,

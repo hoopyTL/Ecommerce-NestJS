@@ -16,7 +16,7 @@ import { CancelPaymentJobPayload, PaymentProducer } from './payment.producer'
 import { PaymentDetailRow, PaymentRepo, ProcessWebhookResult } from './payment.repo'
 import { PaymentService } from './payment.service'
 
-describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
+describe('PaymentService & PaymentRepo (getDetail & receiver)', () => {
   const ADMIN_ROLE_ID = 1
   const CLIENT_ROLE_ID = 2
   const ADMIN_USER_ID = 1
@@ -305,7 +305,7 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
     })
   })
 
-  describe('PaymentRepo.processWebhook (F3)', () => {
+  describe('PaymentRepo.processWebhook', () => {
     let repo: PaymentRepo
     let sharedPaymentRepo: {
       lockPaymentAndOrdersInTx: jest.Mock
@@ -620,7 +620,7 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
     })
   })
 
-  describe('PaymentService.receiver (F3 + F4 Dual-Write)', () => {
+  describe('PaymentService.receiver (webhook & post-commit queue)', () => {
     let service: PaymentService
     let paymentRepo: {
       findDetailById: jest.Mock
@@ -715,7 +715,7 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
-    it('still returns Always-ACK 200 OK PROCESSED (Strategy C best-effort) when Redis fails during removeCancelPaymentJob', async () => {
+    it('still returns Always-ACK 200 OK PROCESSED (post-commit best-effort) when Redis fails during removeCancelPaymentJob', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       const failingQueue = {
         remove: jest.fn().mockRejectedValue(new Error('Redis down')),
@@ -806,7 +806,7 @@ describe('PaymentService & PaymentRepo (F2: getDetail & F3: receiver)', () => {
     })
   })
 
-  describe('Sweeper: PaymentRepo.findExpiredPendingPaymentIds & PaymentService.cancelExpiredPayments (F4)', () => {
+  describe('Sweeper: PaymentRepo.findExpiredPendingPaymentIds & PaymentService.cancelExpiredPayments', () => {
     it('queries PostgreSQL NOW() via $queryRaw when now is undefined (production clock)', async () => {
       const queryRawMock = jest.fn().mockResolvedValue([{ id: 11 }, { id: 12 }])
       const findManyMock = jest.fn()

@@ -85,7 +85,7 @@ export class OrderService {
       this.throwCreateOrderFailure(result.status)
     }
 
-    // Post-commit best-effort delayed expiry job (Dual-Write Strategy C)
+    // Post-commit best-effort delayed expiry job
     await this.paymentProducer.addCancelPaymentJob(result.data.paymentId)
     return result.data
   }
