@@ -6,7 +6,7 @@ import helmet from 'helmet'
 import { Logger } from 'nestjs-pino'
 import { cleanupOpenApiDoc } from 'nestjs-zod'
 import { AppModule } from './app.module'
-import { envConfig } from './shared/config/env.config'
+import { envConfig, parseCorsOrigins } from './shared/config/env.config'
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -23,7 +23,8 @@ async function bootstrap() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   )
-  app.enableCors()
+  const corsOrigins = parseCorsOrigins(envConfig.CORS_ORIGINS)
+  app.enableCors(corsOrigins === true ? undefined : { origin: corsOrigins, credentials: true })
   app.setGlobalPrefix(envConfig.API_PREFIX)
 
   const swaggerConfig = new DocumentBuilder()
