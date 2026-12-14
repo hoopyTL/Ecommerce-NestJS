@@ -9,6 +9,7 @@ const envSchema = z.object({
   APP_NAME: z.string().min(1).default('Ecommerce API NestJS'),
   API_PREFIX: z.string().min(1).default('api/v1'),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
+  CORS_ORIGINS: z.string().trim().optional().default(''),
   LOG_LEVEL: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
@@ -77,6 +78,19 @@ const envSchema = z.object({
 })
 
 export type EnvConfig = z.infer<typeof envSchema>
+
+export function parseCorsOrigins(raw: string): true | string[] {
+  const origins = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0)
+
+  if (origins.length === 0 || origins.includes('*')) {
+    return true
+  }
+
+  return origins
+}
 
 const parsedEnv = envSchema.safeParse(process.env)
 

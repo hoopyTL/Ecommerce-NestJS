@@ -1,6 +1,9 @@
 # Ecommerce API NestJS
 
 <p>
+  <a href="https://github.com/hoopyTL/Ecommerce-NestJS/actions/workflows/ci.yml">
+    <img src="https://github.com/hoopyTL/Ecommerce-NestJS/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
   <img src="https://img.shields.io/static/v1?label=NestJS&message=11&color=E0234E&style=flat&logo=nestjs&logoColor=white" alt="NestJS 11" />
   <img src="https://img.shields.io/static/v1?label=TypeScript&message=5.7&color=3178C6&style=flat&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
   <img src="https://img.shields.io/static/v1?label=PostgreSQL&message=16&color=4169E1&style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
@@ -10,7 +13,7 @@
 
 Multi-vendor e-commerce REST API built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, Pino, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, two-tier Redis-cached dynamic RBAC with instant revocation, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
 
-**Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI and two-tier Redis caching, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, global Redis rate limiting, structured Pino logging with `X-Request-Id` tracing across HTTP/BullMQ, scheduled maintenance cron jobs, S3-backed demo seed, and 50k Zipf SQL/`k6` benchmarks. **In progress:** verified product reviews, WebSocket notifications/chat, container image, and CI.
+**Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI and two-tier Redis caching, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, global Redis rate limiting, structured Pino logging with `X-Request-Id` tracing across HTTP/BullMQ, scheduled maintenance cron jobs, S3-backed demo seed, 50k Zipf SQL/`k6` benchmarks, Docker packaging, Railway deployment config, and GitHub Actions CI. **In progress:** verified product reviews and WebSocket notifications/chat.
 
 ## How Core Flows Work
 
@@ -61,7 +64,7 @@ All endpoints are served under `/api/v1` with Swagger UI at `/docs` and OpenAPI 
 
 | Domain | Route Prefix | Auth Model | Scope |
 | --- | --- | --- | --- |
-| **Health** | `/health` | Public | Liveness probe (rate-limit exempt) |
+| **Health** | `/health`, `/health/ready` | Public | Fast liveness probe and PostgreSQL/Redis readiness probe (rate-limit exempt) |
 | **Auth** | `/auth` | Public / Bearer JWT | OTP registration, login, refresh rotation, Google OAuth, password reset, 2FA TOTP |
 | **Profile** | `/profile` | Bearer JWT | Self-service profile read/update and password change |
 | **Users** | `/users` | Bearer JWT + RBAC | Admin user management, role hierarchy guards, transactional token revocation |
@@ -125,9 +128,19 @@ Full methodology, per-query `EXPLAIN (ANALYZE, BUFFERS)` breakdowns, and honest 
 
 - **Fixed-window rate limiting:** Chosen for minimal Redis memory and single-script simplicity; allows up to a `2x` burst across window boundaries compared to a sliding-window counter.
 - **Exact `COUNT(*)` & offset pagination on large catalogs:** Indexed `findMany` runs in `0.06–6.75 ms` on 50k products, but exact `COUNT(*)` (`3.5–46.9 ms`) and deep `OFFSET 20000` (`12.0 ms`) remain linear in matched rows; cursor pagination or cached/estimated totals are recommended beyond 50k rows.
-- **Single-instance maintenance cron mutex:** Payment expiry sweeping (`*/5 * * * *`) and hourly expired token cleanup use independent in-memory locks; horizontal scaling to multiple API replicas should upgrade these locks to PostgreSQL `pg_try_advisory_lock`.
+- **Single-instance maintenance cron mutex:** Payment expiry sweeping (`*/5 * * * *`) and hourly expired token cleanup use independent in-memory locks (`numReplicas = 1` in `railway.toml`); horizontal scaling to multiple API replicas should upgrade these locks to PostgreSQL `pg_try_advisory_lock`.
 - **Currency storage (`Float` / `INT4`):** Product/snapshot prices currently use `Float` and transaction amounts use `Int` (`INT4`) for MVP speed; production financial workloads should migrate to `BigInt` minor units or `NUMERIC`.
-- **Upcoming work:** Verified product reviews, WebSocket notifications/chat, multi-stage `Dockerfile`, and GitHub Actions CI.
+- **Upcoming work:** Verified product reviews and WebSocket notifications/chat.
+
+## Deployment & Live Demo
+
+| Service | Endpoint | Notes |
+| --- | --- | --- |
+| **API Base URL (Railway)** | `https://<your-api-domain>.up.railway.app/api/v1` | Placeholder until production deploy; readiness probe at `/api/v1/health/ready` |
+| **Swagger / OpenAPI** | `https://<your-api-domain>.up.railway.app/docs` | Generated via `cleanupOpenApiDoc` |
+| **Frontend Storefront (Vercel)** | `https://<your-client-domain>.vercel.app` | Set `VITE_API_URL` on Vercel and allow origin via `CORS_ORIGINS` on Railway |
+
+Production builds use the single-stage [Dockerfile](Dockerfile) (`node:22-alpine`, non-root `USER node`) and [railway.toml](railway.toml), which runs idempotent `npx prisma migrate deploy && npm run prisma:seed && npm run permissions:sync` in `preDeployCommand` before starting `npm run start:prod`. Showcase demo data (`npm run prisma:seed:demo -- --confirm-demo`) is run manually once rather than inside `preDeployCommand`. Every push and PR to `main` is verified by [.github/workflows/ci.yml](.github/workflows/ci.yml) (lint, typecheck, build, migrations, RBAC sync, unit & live E2E suites, and `docker build`).
 
 ## Quick Start
 
@@ -170,7 +183,7 @@ E2E suites execute directly against live Docker PostgreSQL 16 and Redis 7 contai
 ```bash
 npx tsc --noEmit
 npm run format:check
-npm run lint
+npm run lint:check
 npm run build
 npm test
 npm run test:e2e -- --detectOpenHandles
@@ -185,7 +198,7 @@ Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 | Variable | Required | Notes & Default |
 | --- | --- | --- |
 | `NODE_ENV`, `PORT`, `APP_NAME`, `API_PREFIX` | No | `development`, `3000`, `Ecommerce API NestJS`, `api/v1` |
-| `TRUST_PROXY`, `LOG_LEVEL` | No | `TRUST_PROXY` integer hop count (default `1`); `LOG_LEVEL` optional Pino override |
+| `TRUST_PROXY`, `CORS_ORIGINS`, `LOG_LEVEL` | No | `TRUST_PROXY` hop count (default `1`); `CORS_ORIGINS` comma-separated origins (empty = allow all); `LOG_LEVEL` Pino override |
 | `DATABASE_URL` | Yes | PostgreSQL connection string for Prisma |
 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET` | Yes | Signing secrets (`>= 16` chars); TTLs default to `15m` / `7d` |
 | `REDIS_PORT`, `REDIS_URL` | No | Default `6379` / `redis://localhost:6379`; empty string disables BullMQ workers and falls back cleanly |
@@ -203,7 +216,7 @@ Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 | Script | Purpose |
 | --- | --- |
 | `npm run start:dev` / `npm run build` / `npm run start:prod` | Watch dev server, compile to `dist/`, run `node dist/src/main` |
-| `npm run format` / `npm run format:check` / `npm run lint` | Prettier formatting and ESLint static analysis |
+| `npm run format` / `npm run format:check` / `npm run lint` / `npm run lint:check` | Prettier formatting and ESLint auto-fix / strict CI check |
 | `npm test` / `npm run test:cov` / `npm run test:e2e` | Unit tests, coverage report, and sequential live-container E2E tests (`maxWorkers: 1`) |
 | `npm run prisma:generate` / `npm run prisma:migrate` / `npm run prisma:studio` | Prisma Client codegen, migrations, and DB viewer |
 | `npm run prisma:seed` / `prisma:seed:dev` / `prisma:seed:demo` | System seed, dev fixture seed (blocked in `production`), and S3 showcase seed (`-- --confirm-demo`) |
