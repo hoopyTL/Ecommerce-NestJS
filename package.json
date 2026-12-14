@@ -7,13 +7,13 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\" \"perf/scripts/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\" \"perf/scripts/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/src/main",
-    "lint": "eslint \"{src,apps,libs,test,scripts,prisma}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,apps,libs,test,scripts,prisma,perf/scripts}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -25,6 +25,13 @@
     "prisma:seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
     "prisma:seed:dev": "ts-node -r tsconfig-paths/register prisma/seed-dev.ts",
     "prisma:seed:dev:reset": "ts-node -r tsconfig-paths/register prisma/seed-dev.ts --reset",
+    "prisma:seed:demo": "ts-node -r tsconfig-paths/register prisma/seed-demo.ts",
+    "prisma:seed:demo:reset": "ts-node -r tsconfig-paths/register prisma/seed-demo.ts --reset",
+    "prisma:seed:perf": "ts-node -r tsconfig-paths/register prisma/seed-perf.ts",
+    "prisma:seed:perf:clean": "ts-node -r tsconfig-paths/register prisma/seed-perf.ts --clean",
+    "perf:pg:init": "docker exec -i ecommerce_postgres psql -U postgres -d ecommerce_db < perf/sql/00-enable-pg-stat-statements.sql",
+    "perf:k6:prepare": "ts-node -r tsconfig-paths/register perf/scripts/prepare-k6-data.ts",
+    "perf:k6:verify-flash-sale": "ts-node -r tsconfig-paths/register perf/scripts/verify-flash-sale.ts",
     "permissions:sync": "ts-node -r tsconfig-paths/register scripts/sync-permissions.ts",
     "db:setup:dev": "npm run prisma:migrate && npm run prisma:seed && npm run permissions:sync && npm run prisma:seed:dev"
   },
@@ -102,6 +109,10 @@
       "ts"
     ],
     "rootDir": "src",
+    "roots": [
+      "<rootDir>",
+      "<rootDir>/../prisma"
+    ],
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
