@@ -9,6 +9,7 @@ import { envConfig } from 'src/shared/config/env.config'
 import { HTTPMethod } from 'src/shared/constants/http-method.constant'
 import { RoleName } from 'src/shared/constants/role.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { TokenService } from 'src/shared/services/token.service'
 import { collectProtectedRoutes, syncPermissions } from '../scripts/sync-permissions'
 
@@ -18,6 +19,7 @@ describe('RBAC Permission Guard (e2e)', () => {
 
   let app: INestApplication<App>
   let prismaService: PrismaService
+  let rbacCacheService: RbacCacheService
   let tokenService: TokenService
 
   let adminRoleId: number
@@ -42,6 +44,7 @@ describe('RBAC Permission Guard (e2e)', () => {
     await app.init()
 
     prismaService = app.get(PrismaService)
+    rbacCacheService = app.get(RbacCacheService)
     tokenService = app.get(TokenService)
 
     const discoveryService = app.get(DiscoveryService)
@@ -124,6 +127,10 @@ describe('RBAC Permission Guard (e2e)', () => {
   })
 
   afterAll(async () => {
+    await Promise.all([
+      rbacCacheService.invalidateUsers([staffUserId, tempAdminUserId]),
+      rbacCacheService.invalidateRole(staffRoleId),
+    ])
     await prismaService.user.deleteMany({
       where: { id: { in: [staffUserId, tempAdminUserId] } },
     })
@@ -179,6 +186,7 @@ describe('RBAC Permission Guard (e2e)', () => {
       where: { id: staffRoleId },
       data: { permissions: { connect: [{ id: detailRolePermId }] } },
     })
+    await rbacCacheService.invalidateRole(staffRoleId)
 
     await request(app.getHttpServer())
       .get(`${apiPrefix}/roles/${staffRoleId}`)
@@ -189,6 +197,7 @@ describe('RBAC Permission Guard (e2e)', () => {
       where: { id: staffRoleId },
       data: { permissions: { disconnect: [{ id: detailRolePermId }] } },
     })
+    await rbacCacheService.invalidateRole(staffRoleId)
 
     const revokedRes = await request(app.getHttpServer())
       .get(`${apiPrefix}/roles/${staffRoleId}`)
@@ -216,6 +225,7 @@ describe('RBAC Permission Guard (e2e)', () => {
       where: { id: tempAdminUserId },
       data: { roleId: clientRoleId },
     })
+    await rbacCacheService.invalidateUser(tempAdminUserId)
 
     const downgradedRes = await request(app.getHttpServer())
       .get(`${apiPrefix}/roles`)
@@ -228,6 +238,7 @@ describe('RBAC Permission Guard (e2e)', () => {
       where: { id: staffRoleId },
       data: { isActive: false },
     })
+    await rbacCacheService.invalidateRole(staffRoleId)
 
     const inactiveRoleRes = await request(app.getHttpServer())
       .get(`${apiPrefix}/roles`)

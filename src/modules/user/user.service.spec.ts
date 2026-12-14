@@ -4,6 +4,7 @@ import { ForbiddenAccessException, NotFoundRecordException } from 'src/shared/er
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository, UserIncludeRolePermissionsType } from 'src/shared/repositories/shared-user.repo'
 import { HashingService } from 'src/shared/services/hashing.service'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { CannotUpdateOrDeleteYourselfException, RoleNotFoundException, UserAlreadyExistsException } from './user.error'
 import { UserRepo } from './user.repo'
 import { UserService } from './user.service'
@@ -14,6 +15,7 @@ describe('UserService', () => {
   let hashingService: jest.Mocked<HashingService>
   let sharedUserRepository: jest.Mocked<SharedUserRepository>
   let sharedRoleRepository: jest.Mocked<SharedRoleRepository>
+  let rbacCacheService: { invalidateUser: jest.Mock }
 
   const now = new Date()
   const ADMIN_ROLE_ID = 1
@@ -128,6 +130,12 @@ describe('UserService', () => {
             findById: jest.fn().mockResolvedValue(mockRole),
           },
         },
+        {
+          provide: RbacCacheService,
+          useValue: {
+            invalidateUser: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile()
 
@@ -136,6 +144,7 @@ describe('UserService', () => {
     hashingService = module.get(HashingService)
     sharedUserRepository = module.get(SharedUserRepository)
     sharedRoleRepository = module.get(SharedRoleRepository)
+    rbacCacheService = module.get(RbacCacheService)
   })
 
   describe('list', () => {
@@ -282,6 +291,7 @@ describe('UserService', () => {
         data: { ...updateBody, updatedById: mockAdminActor.id },
         revokeSessions: false,
       })
+      expect(rbacCacheService.invalidateUser).toHaveBeenCalledWith(mockTargetClient.id)
     })
 
     it('should hash password and set revokeSessions=true when password is provided even if status remains ACTIVE', async () => {
@@ -382,6 +392,7 @@ describe('UserService', () => {
       await expect(
         service.update({ id: mockTargetClient.id, data: updateBody, updatedById: mockAdminActor.id }),
       ).rejects.toThrow(NotFoundRecordException)
+      expect(rbacCacheService.invalidateUser).not.toHaveBeenCalled()
     })
   })
 
@@ -397,6 +408,7 @@ describe('UserService', () => {
         id: mockTargetClient.id,
         deletedById: mockAdminActor.id,
       })
+      expect(rbacCacheService.invalidateUser).toHaveBeenCalledWith(mockTargetClient.id)
     })
 
     it('should reject self-delete with CannotUpdateOrDeleteYourselfException', async () => {
@@ -418,6 +430,7 @@ describe('UserService', () => {
         ForbiddenAccessException,
       )
       expect(userRepo.delete.mock.calls.length).toBe(0)
+      expect(rbacCacheService.invalidateUser).not.toHaveBeenCalled()
     })
   })
 })

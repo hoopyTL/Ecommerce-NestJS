@@ -2,12 +2,14 @@ import { Test } from '@nestjs/testing'
 import { Prisma } from '@prisma/client'
 import { HTTPMethod } from 'src/shared/constants/http-method.constant'
 import { PermissionType } from 'src/shared/models/shared-permission.model'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { PermissionRepo } from './permission.repo'
 import { PermissionService } from './permission.service'
 
 describe('PermissionService', () => {
   let service: PermissionService
   let repo: jest.Mocked<PermissionRepo>
+  let rbacCacheService: { invalidateRoles: jest.Mock }
 
   const permission: PermissionType = {
     id: 11,
@@ -41,10 +43,17 @@ describe('PermissionService', () => {
             delete: jest.fn(),
           },
         },
+        {
+          provide: RbacCacheService,
+          useValue: {
+            invalidateRoles: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile()
     service = module.get(PermissionService)
     repo = module.get(PermissionRepo)
+    rbacCacheService = module.get(RbacCacheService)
   })
 
   it('returns paginated permissions and forwards the requested page and limit', async () => {
@@ -78,22 +87,29 @@ describe('PermissionService', () => {
     expect(repo.create.mock.calls).toEqual([[{ data: body, createdById: 1 }]])
   })
 
-  it('updates the selected permission with the authenticated actor', async () => {
+  it('updates the selected permission with the authenticated actor and invalidates linked roles', async () => {
     const data = { ...body, name: 'Read products' }
     const updated = { ...permission, name: 'Read products', updatedById: 2 }
-    repo.update.mockResolvedValue(updated)
+    repo.update.mockResolvedValue({ ...updated, roles: [{ id: 1 }, { id: 3 }] })
 
     await expect(service.update({ id: 11, data, updatedById: 2 })).resolves.toEqual(updated)
     expect(repo.update.mock.calls).toEqual([[{ id: 11, data, updatedById: 2 }]])
+    expect(rbacCacheService.invalidateRoles).toHaveBeenCalledWith([1, 3])
   })
 
-  it('soft deletes with the authenticated actor and returns a success message', async () => {
-    repo.delete.mockResolvedValue({ ...permission, deletedAt: new Date(), deletedById: 2 })
+  it('soft deletes with the authenticated actor, invalidates linked roles, and returns a success message', async () => {
+    repo.delete.mockResolvedValue({
+      ...permission,
+      deletedAt: new Date(),
+      deletedById: 2,
+      roles: [{ id: 1 }, { id: 4 }],
+    })
 
     await expect(service.delete({ id: 11, deletedById: 2 })).resolves.toEqual({
       message: 'Permission deleted successfully',
     })
     expect(repo.delete.mock.calls).toEqual([[{ id: 11, deletedById: 2 }, false]])
+    expect(rbacCacheService.invalidateRoles).toHaveBeenCalledWith([1, 4])
   })
 
   it.each(['create', 'update'] as const)(
@@ -143,5 +159,6 @@ describe('PermissionService', () => {
     }
 
     await expect(operations[operation]()).rejects.toBe(error)
+    expect(rbacCacheService.invalidateRoles).not.toHaveBeenCalled()
   })
 })

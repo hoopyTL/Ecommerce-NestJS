@@ -3,12 +3,14 @@ import { Prisma } from '@prisma/client'
 import { HTTPMethod } from 'src/shared/constants/http-method.constant'
 import { RoleName } from 'src/shared/constants/role.constant'
 import { RolePermissionsType, RoleType } from 'src/shared/models/shared-role.model'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { RoleRepo } from './role.repo'
 import { RoleService } from './role.service'
 
 describe('RoleService', () => {
   let service: RoleService
   let repo: jest.Mocked<RoleRepo>
+  let rbacCacheService: { invalidateRole: jest.Mock }
 
   const role: RoleType = {
     id: 21,
@@ -56,10 +58,17 @@ describe('RoleService', () => {
             delete: jest.fn(),
           },
         },
+        {
+          provide: RbacCacheService,
+          useValue: {
+            invalidateRole: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile()
     service = module.get(RoleService)
     repo = module.get(RoleRepo)
+    rbacCacheService = module.get(RbacCacheService)
   })
 
   it('returns paginated roles using the requested page and limit', async () => {
@@ -110,6 +119,7 @@ describe('RoleService', () => {
     await expect(service.update({ id: 21, data, updatedById: 2 })).resolves.toEqual(updated)
     expect(repo.findPermissionsByIds.mock.calls).toEqual([[[11]]])
     expect(repo.update.mock.calls).toEqual([[{ id: 21, data, updatedById: 2 }]])
+    expect(rbacCacheService.invalidateRole).toHaveBeenCalledWith(21)
   })
 
   it('deduplicates permission IDs before checking and assigning the permission set', async () => {
@@ -226,6 +236,7 @@ describe('RoleService', () => {
 
     await expect(service.delete({ id: 21, deletedById: 2 })).resolves.toEqual({ message: 'Role deleted successfully' })
     expect(repo.delete.mock.calls).toEqual([[{ id: 21, deletedById: 2 }, false]])
+    expect(rbacCacheService.invalidateRole).toHaveBeenCalledWith(21)
   })
 
   it.each([RoleName.Admin, RoleName.Client, RoleName.Seller])(
@@ -301,6 +312,7 @@ describe('RoleService', () => {
       await expect(result).rejects.toBe(error)
       expect(repo.update.mock.calls).toHaveLength(0)
       expect(repo.delete.mock.calls).toHaveLength(0)
+      expect(rbacCacheService.invalidateRole).not.toHaveBeenCalled()
     },
   )
 })

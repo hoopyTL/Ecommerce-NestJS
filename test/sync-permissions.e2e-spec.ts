@@ -1,6 +1,7 @@
 import { DiscoveryService, MetadataScanner, NestFactory } from '@nestjs/core'
 import { HTTPMethod } from 'src/shared/constants/http-method.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import {
   collectProtectedRoutes,
   PermissionSyncCliModule,
@@ -161,7 +162,7 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     } finally {
       await app.close()
     }
-  })
+  }, 15_000)
 
   it('rejects empty route lists and duplicate route keys', async () => {
     await expect(syncPermissions(prismaService, [], { adminRoleName: testAdminRoleName })).rejects.toThrow(
@@ -173,17 +174,21 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
     ).rejects.toThrow('duplicate route key')
   })
 
-  it('previews changes in dry-run mode without writing to PostgreSQL', async () => {
+  it('previews changes in dry-run mode without writing to PostgreSQL or invalidating RBAC cache', async () => {
+    const invalidateRole = jest.fn().mockResolvedValue(undefined)
     const preview = await syncPermissions(prismaService, baseRoutes, {
       dryRun: true,
       adminRoleName: testAdminRoleName,
+      rbacCacheService: { invalidateRole } as unknown as RbacCacheService,
     })
 
     expect(preview.dryRun).toBe(true)
+    expect(preview.adminRoleId).toBe(adminRoleId)
     expect(preview.totalScanned).toBe(3)
     expect(preview.toCreate).toHaveLength(3)
     expect(preview.createdCount).toBe(0)
     expect(preview.adminConnectedCount).toBe(3)
+    expect(invalidateRole).not.toHaveBeenCalled()
 
     const createdInDb = await prismaService.permission.count({
       where: { path: { startsWith: `${testPrefix}/items` }, deletedAt: null },
@@ -222,10 +227,18 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       data: { permissions: { connect: [{ id: manualPerm.id }] } },
     })
 
-    const first = await syncPermissions(prismaService, baseRoutes, { adminRoleName: testAdminRoleName })
+    const invalidateRole = jest.fn().mockResolvedValue(undefined)
+    const rbacCacheMock = { invalidateRole } as unknown as RbacCacheService
+
+    const first = await syncPermissions(prismaService, baseRoutes, {
+      adminRoleName: testAdminRoleName,
+      rbacCacheService: rbacCacheMock,
+    })
     expect(first.createdCount).toBe(3)
     expect(first.adminConnectedCount).toBe(3)
     expect(first.extraActivePermissions.some((p) => p.id === manualPerm.id)).toBe(true)
+    expect(invalidateRole).toHaveBeenCalledTimes(1)
+    expect(invalidateRole).toHaveBeenCalledWith(adminRoleId)
 
     const firstRows = await prismaService.permission.findMany({
       where: { path: { startsWith: `${testPrefix}/items` }, deletedAt: null },
@@ -240,9 +253,13 @@ describe('sync-permissions script (PostgreSQL integration)', () => {
       data: { name: 'Custom Edited Name', description: 'Custom description' },
     })
 
-    const second = await syncPermissions(prismaService, baseRoutes, { adminRoleName: testAdminRoleName })
+    const second = await syncPermissions(prismaService, baseRoutes, {
+      adminRoleName: testAdminRoleName,
+      rbacCacheService: rbacCacheMock,
+    })
     expect(second.createdCount).toBe(0)
     expect(second.adminConnectedCount).toBe(0)
+    expect(invalidateRole).toHaveBeenCalledTimes(1)
 
     const secondRows = await prismaService.permission.findMany({
       where: { path: { startsWith: `${testPrefix}/items` }, deletedAt: null },
