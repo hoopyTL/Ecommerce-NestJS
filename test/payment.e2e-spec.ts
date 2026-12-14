@@ -204,7 +204,7 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
   const checkoutOrders = async (
     token: string,
     groups: Array<{ shopId: number; items: Array<{ skuId: number; quantity: number }> }>,
-  ): Promise<CreateOrderPayload> => {
+  ): Promise<CreateOrderPayload & { requestId: string }> => {
     const payload: Array<{ shopId: number; receiver: typeof DEFAULT_RECEIVER; cartItemIds: number[] }> = []
 
     for (const group of groups) {
@@ -227,13 +227,16 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
 
     const data = (res.body as Envelope<CreateOrderPayload>).data
     createdPaymentIds.push(data.paymentId)
-    return data
+    return {
+      ...data,
+      requestId: String(res.headers['x-request-id']),
+    }
   }
 
   beforeAll(async () => {
     envConfig.PAYMENT_API_KEY = testApiKey
     envConfig.PAYMENT_CODE_PREFIX = 'DH'
-    envConfig.PAYMENT_EXPIRE_MS = 86_400_000
+    envConfig.PAYMENT_EXPIRE_MS = 900_000
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule, DiscoveryModule],
@@ -461,7 +464,7 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
       expect(detail.status).toBe(PaymentStatus.PENDING)
       expect(detail.paymentCode).toBe(`DH${sessionPaymentId}`)
       expect(detail.totalAmount).toBe(expectedTotal)
-      expect(new Date(detail.expiresAt).getTime() - new Date(detail.createdAt).getTime()).toBe(86_400_000)
+      expect(new Date(detail.expiresAt).getTime() - new Date(detail.createdAt).getTime()).toBe(900_000)
       expect(detail.orders).toHaveLength(2)
       expect(detail.orders[0].id).toBeLessThan(detail.orders[1].id)
       expect(detail.orders.map((o) => o.totalAmount)).toEqual([500_000, 125_000])
@@ -469,7 +472,10 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
       if (paymentQueue) {
         const delayedJob = await paymentQueue.getJob(generateCancelPaymentJobId(sessionPaymentId))
         expect(delayedJob).toBeDefined()
-        expect(delayedJob?.data).toEqual({ paymentId: sessionPaymentId })
+        expect(delayedJob?.data).toEqual({
+          paymentId: sessionPaymentId,
+          requestId: created.requestId,
+        })
       }
     })
 
@@ -806,10 +812,10 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
         { shopId: sellerAId, items: [{ skuId: skuExpiryId, quantity: 3 }] },
       ])
 
-      // Backdate Payment.createdAt beyond 24h
+      // Backdate Payment.createdAt beyond 15m
       await prismaService.payment.update({
         where: { id: created.paymentId },
-        data: { createdAt: new Date(Date.now() - 86_400_000 - 5_000) },
+        data: { createdAt: new Date(Date.now() - 900_000 - 5_000) },
       })
 
       const txId = nextTxId()
@@ -920,7 +926,7 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
         paymentProducer.removeCancelPaymentJob(oldSuccess.paymentId),
       ])
 
-      const expiredCreatedAt = new Date(Date.now() - 86_400_000 - 10_000)
+      const expiredCreatedAt = new Date(Date.now() - 900_000 - 10_000)
       await Promise.all([
         prismaService.payment.update({ where: { id: expired1.paymentId }, data: { createdAt: expiredCreatedAt } }),
         prismaService.payment.update({ where: { id: expired2.paymentId }, data: { createdAt: expiredCreatedAt } }),
@@ -1107,7 +1113,7 @@ describe('PaymentModule (e2e — PostgreSQL + Redis/BullMQ)', () => {
 
       await prismaService.payment.update({
         where: { id: created.paymentId },
-        data: { createdAt: new Date(Date.now() - 86_400_000 - 5_000) },
+        data: { createdAt: new Date(Date.now() - 900_000 - 5_000) },
       })
 
       const txId = nextTxId()
