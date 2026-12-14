@@ -5,7 +5,7 @@ import { SharedPaymentRepository } from 'src/shared/repositories/shared-payment.
 import { PaymentConsumer } from './payment.consumer'
 import { CancelPaymentJobPayload } from './payment.producer'
 
-describe('PaymentConsumer (F4 Vong 4)', () => {
+describe('PaymentConsumer', () => {
   let cancelExpiredPaymentMock: jest.Mock
   let sharedPaymentRepo: SharedPaymentRepository
   let consumer: PaymentConsumer

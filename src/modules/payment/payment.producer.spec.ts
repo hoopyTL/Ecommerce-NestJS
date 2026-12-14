@@ -4,7 +4,7 @@ import { envConfig } from 'src/shared/config/env.config'
 import { CANCEL_PAYMENT_JOB_NAME } from 'src/shared/constants/payment.constant'
 import { CancelPaymentJobPayload, PaymentProducer, PRODUCER_TIMEOUT_MS } from './payment.producer'
 
-describe('PaymentProducer (F4 Vong 2)', () => {
+describe('PaymentProducer', () => {
   let addMock: jest.Mock
   let removeMock: jest.Mock
   let queueMock: Queue<CancelPaymentJobPayload>

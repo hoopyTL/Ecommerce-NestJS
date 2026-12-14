@@ -47,7 +47,7 @@ export class ManageOrderController {
   @ApiOperation({
     summary: 'Transition order status according to the valid order lifecycle matrix',
     description:
-      'Valid transitions: PENDING_PAYMENT -> CANCELLED (Admin only, Option B cancels all PENDING_PAYMENT orders sharing paymentId, sets Payment=FAILED, restores stock), PENDING_PICKUP -> PENDING_DELIVERY, PENDING_PICKUP -> CANCELLED (single-order cancel + stock restore, preserves Payment=SUCCESS), PENDING_DELIVERY -> DELIVERED, DELIVERED -> RETURNED (no auto stock restore). Manual PENDING_PAYMENT -> PENDING_PICKUP is rejected with 400.',
+      'Valid transitions: PENDING_PAYMENT -> CANCELLED (Admin only; cancels all PENDING_PAYMENT orders sharing paymentId, sets Payment=FAILED, restores stock), PENDING_PICKUP -> PENDING_DELIVERY, PENDING_PICKUP -> CANCELLED (single-order cancel + stock restore, preserves Payment=SUCCESS), PENDING_DELIVERY -> DELIVERED, DELIVERED -> RETURNED (no auto stock restore). Manual PENDING_PAYMENT -> PENDING_PICKUP is rejected with 400.',
   })
   @ZodSerializerDto(UpdateOrderStatusResDTO)
   @ResponseMessage('Order status updated successfully')

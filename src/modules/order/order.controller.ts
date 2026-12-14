@@ -52,7 +52,7 @@ export class OrderController {
   @ApiOperation({
     summary: 'Cancel a pending-payment order and its entire payment session',
     description:
-      'Option B: cancelling any PENDING_PAYMENT order owned by the buyer atomically cancels all PENDING_PAYMENT orders sharing the same paymentId under a one-way lock (Payment FOR UPDATE -> Orders ORDER BY id ASC FOR UPDATE), transitions Payment.status from PENDING to FAILED, and restores SKU.stock in skuId ASC order.',
+      'Cancelling any PENDING_PAYMENT order owned by the buyer atomically cancels all PENDING_PAYMENT orders sharing the same paymentId under a one-way lock (Payment FOR UPDATE -> Orders ORDER BY id ASC FOR UPDATE), transitions Payment.status from PENDING to FAILED, and restores SKU.stock in skuId ASC order.',
   })
   @ZodSerializerDto(CancelOrderResDTO)
   @ResponseMessage('Order cancelled successfully')

@@ -292,7 +292,7 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
       expect(paymentProducer.removeCancelPaymentJob).not.toHaveBeenCalled()
     })
 
-    it('still succeeds (Dual-Write Strategy C best-effort) when Redis fails during Admin PENDING_PAYMENT cancel', async () => {
+    it('still succeeds (post-commit best-effort) when Redis fails during Admin PENDING_PAYMENT cancel', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       const failingQueue = {
         remove: jest.fn().mockRejectedValue(new Error('Redis down')),
@@ -587,7 +587,7 @@ describe('ManageOrderService & OrderRepo (Manage Paths)', () => {
       expect(tx.sKU.updateMany).not.toHaveBeenCalled()
     })
 
-    it('cancels full payment session (Option B) when ADMIN transitions PENDING_PAYMENT -> CANCELLED and returns only target OrderWithItems', async () => {
+    it('cancels full payment session when ADMIN transitions PENDING_PAYMENT -> CANCELLED and returns only target OrderWithItems', async () => {
       tx.order.findFirst.mockResolvedValue({ id: 101, paymentId: 50 })
       tx.$queryRaw.mockResolvedValueOnce([{ id: 50, status: PaymentStatus.PENDING }]).mockResolvedValueOnce([
         { id: 101, userId: 7, shopId: null, status: OrderStatus.PENDING_PAYMENT, paymentId: 50 },

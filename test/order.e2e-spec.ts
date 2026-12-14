@@ -803,7 +803,7 @@ describe('OrderModule & ManageOrderController (e2e)', () => {
     await app.close()
   })
 
-  describe('Group 1: Happy path — Multi-shop checkout, buyer list/detail, Option B buyer cancel, seller lifecycle, and admin cancel', () => {
+  describe('Group 1: Happy path — Multi-shop checkout, buyer list/detail, synchronized payment-session cancel, seller lifecycle, and admin cancel', () => {
     let checkoutPaymentId: number
     let shopAOrderId: number
     let shopBOrderId: number
@@ -913,7 +913,7 @@ describe('OrderModule & ManageOrderController (e2e)', () => {
       expect(detail.payment.createdAt).toBeDefined()
     })
 
-    it('cancels the entire payment session under Option B on PUT /orders/:orderId/cancel and restores all SKU stocks', async () => {
+    it('cancels the entire payment session atomically on PUT /orders/:orderId/cancel and restores all SKU stocks', async () => {
       const cancelRes = await request(app.getHttpServer())
         .put(`${ordersUrl}/${shopAOrderId}/cancel`)
         .set('Authorization', `Bearer ${buyer1Token}`)
@@ -956,7 +956,7 @@ describe('OrderModule & ManageOrderController (e2e)', () => {
       createdPaymentIds.push(paymentId)
       const orderId = orders[0].id
 
-      // Simulate Slice 4 payment webhook confirmation
+      // Simulate payment webhook confirmation
       await Promise.all([
         prismaService.payment.update({ where: { id: paymentId }, data: { status: PaymentStatus.SUCCESS } }),
         prismaService.order.update({ where: { id: orderId }, data: { status: OrderStatus.PENDING_PICKUP } }),
@@ -1043,7 +1043,7 @@ describe('OrderModule & ManageOrderController (e2e)', () => {
       expect(skuB1.stock).toBe(stockBBefore - 2)
     })
 
-    it('allows Admin to cancel a 2-shop PENDING_PAYMENT session via PATCH /manage-orders/:orderId/status (Option B)', async () => {
+    it('allows Admin to cancel a 2-shop PENDING_PAYMENT session via PATCH /manage-orders/:orderId/status', async () => {
       const stockABefore = (await prismaService.sKU.findUniqueOrThrow({ where: { id: skuA2Id } })).stock
       const stockBBefore = (await prismaService.sKU.findUniqueOrThrow({ where: { id: skuB1Id } })).stock
 

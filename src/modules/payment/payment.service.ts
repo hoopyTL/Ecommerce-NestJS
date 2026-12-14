@@ -134,7 +134,7 @@ export class PaymentService {
         this.logger.warn(`Outgoing transaction ignored, gateway=${body.gateway.trim()}, externalId=${body.id}`)
         break
       case 'PROCESSED':
-        // Slice 6 Push-as-Hint hook: notify result.buyerUserId for result.paymentId
+        // Realtime notification hook: notify result.buyerUserId for result.paymentId once WebSocket gateway is enabled
         break
       default: {
         const exhaustiveCheck: never = result
@@ -142,7 +142,7 @@ export class PaymentService {
       }
     }
 
-    // Slice 6: Push-as-Hint notification.
+    // Realtime notification hook for payment completion.
 
     return {
       success: true,
