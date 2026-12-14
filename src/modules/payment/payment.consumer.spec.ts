@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { DelayedError, Job } from 'bullmq'
 import { envConfig } from 'src/shared/config/env.config'
 import { CANCEL_PAYMENT_JOB_NAME } from 'src/shared/constants/payment.constant'
@@ -25,6 +26,7 @@ describe('PaymentConsumer', () => {
   const createMockJob = (overrides: {
     name?: string
     paymentId?: number
+    requestId?: string
     token?: string
     moveToDelayed?: jest.Mock
   }) => {
@@ -32,7 +34,10 @@ describe('PaymentConsumer', () => {
     const job = {
       id: `paymentId-${overrides.paymentId ?? 10}`,
       name: overrides.name ?? CANCEL_PAYMENT_JOB_NAME,
-      data: { paymentId: overrides.paymentId ?? 10 },
+      data: {
+        paymentId: overrides.paymentId ?? 10,
+        ...(overrides.requestId !== undefined ? { requestId: overrides.requestId } : {}),
+      },
       token: overrides.token,
       moveToDelayed,
     } as unknown as Job<CancelPaymentJobPayload>
@@ -124,5 +129,41 @@ describe('PaymentConsumer', () => {
 
     await expect(consumer.process(job, undefined)).resolves.toBeUndefined()
     expect(moveToDelayed).not.toHaveBeenCalled()
+  })
+
+  it('emits structured logs including requestId from job.data on start and completion', async () => {
+    cancelExpiredPaymentMock.mockResolvedValue({
+      status: 'CANCELLED',
+      paymentId: 88,
+      cancelledOrderIds: [201],
+    })
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation()
+    const { job } = createMockJob({ paymentId: 88, requestId: 'req-trace-88' })
+
+    await consumer.process(job, 'lock-88')
+
+    expect(logSpy).toHaveBeenCalledWith(
+      { paymentId: 88, jobId: 'paymentId-88', requestId: 'req-trace-88' },
+      expect.stringContaining('88'),
+    )
+    expect(logSpy).toHaveBeenCalledWith(
+      { paymentId: 88, jobId: 'paymentId-88', requestId: 'req-trace-88', cancelledOrderIds: [201] },
+      expect.stringContaining('88'),
+    )
+  })
+
+  it('omits requestId key in structured logs when job.data.requestId is absent', async () => {
+    cancelExpiredPaymentMock.mockResolvedValue({
+      status: 'SKIPPED',
+      reason: 'NOT_PENDING',
+    })
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation()
+    const { job } = createMockJob({ paymentId: 89 })
+
+    await consumer.process(job, 'lock-89')
+
+    const startPayload = logSpy.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(startPayload).toEqual({ paymentId: 89, jobId: 'paymentId-89' })
+    expect('requestId' in startPayload).toBe(false)
   })
 })

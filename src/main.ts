@@ -1,15 +1,21 @@
-import { Logger } from '@nestjs/common'
+import { Logger as NestLogger } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import helmet from 'helmet'
+import { Logger } from 'nestjs-pino'
 import { cleanupOpenApiDoc } from 'nestjs-zod'
 import { AppModule } from './app.module'
 import { envConfig } from './shared/config/env.config'
 
 async function bootstrap() {
-  const logger = new Logger('Bootstrap')
-  const app = await NestFactory.create<NestExpressApplication>(AppModule)
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  })
+  app.useLogger(app.get(Logger))
+  app.flushLogs()
+
+  const logger = new NestLogger('Bootstrap')
 
   app.set('trust proxy', envConfig.TRUST_PROXY)
   app.use(

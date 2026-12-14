@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common'
 import { Queue } from 'bullmq'
 import { envConfig } from 'src/shared/config/env.config'
 import { CANCEL_PAYMENT_JOB_NAME } from 'src/shared/constants/payment.constant'
+import { runWithRequestId } from 'src/shared/logger/request-context'
 import { CancelPaymentJobPayload, PaymentProducer, PRODUCER_TIMEOUT_MS } from './payment.producer'
 
 describe('PaymentProducer', () => {
@@ -103,6 +104,38 @@ describe('PaymentProducer', () => {
     it('is a safe no-op when queue is disabled (REDIS_URL empty)', async () => {
       const producer = new PaymentProducer(undefined)
       await expect(producer.addCancelPaymentJob(50)).resolves.toBeUndefined()
+    })
+
+    it('propagates active AsyncLocalStorage requestId into job payload', async () => {
+      const producer = new PaymentProducer(queueMock)
+
+      await runWithRequestId('req-checkout-50', () => producer.addCancelPaymentJob(50, 300))
+
+      expect(addMock).toHaveBeenCalledWith(
+        CANCEL_PAYMENT_JOB_NAME,
+        { paymentId: 50, requestId: 'req-checkout-50' },
+        expect.objectContaining({
+          delay: 300,
+          jobId: 'paymentId-50',
+        }),
+      )
+    })
+
+    it('logs structured paymentId, jobId, and requestId when add fails', async () => {
+      addMock.mockRejectedValue(new Error('Redis down'))
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+      const producer = new PaymentProducer(queueMock)
+
+      await runWithRequestId('req-err-55', () => producer.addCancelPaymentJob(55))
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paymentId: 55,
+          jobId: 'paymentId-55',
+          requestId: 'req-err-55',
+        }),
+        expect.stringContaining('55'),
+      )
     })
   })
 

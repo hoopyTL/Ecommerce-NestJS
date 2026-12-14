@@ -7,9 +7,11 @@ import {
   generateCancelPaymentJobId,
   PAYMENT_QUEUE_NAME,
 } from 'src/shared/constants/payment.constant'
+import { getCurrentRequestId } from 'src/shared/logger/request-context'
 
 export interface CancelPaymentJobPayload {
   paymentId: number
+  requestId?: string
 }
 
 export const PRODUCER_TIMEOUT_MS = 2_000
@@ -46,29 +48,35 @@ export class PaymentProducer {
     }
   }
 
-  async addCancelPaymentJob(paymentId: number, delayMs?: number): Promise<void> {
+  async addCancelPaymentJob(paymentId: number, delayMs?: number, requestId?: string): Promise<void> {
     if (!this.paymentQueue) return
     const effectiveDelayMs = delayMs ?? envConfig.PAYMENT_EXPIRE_MS
+    const jobId = generateCancelPaymentJobId(paymentId)
+    const rawRequestId = requestId ?? getCurrentRequestId()
+    const activeRequestId =
+      typeof rawRequestId === 'string' && rawRequestId.trim().length > 0 ? rawRequestId.trim() : undefined
+    const payload: CancelPaymentJobPayload = activeRequestId ? { paymentId, requestId: activeRequestId } : { paymentId }
 
     try {
       await this.withTimeout(() =>
-        this.paymentQueue!.add(
-          CANCEL_PAYMENT_JOB_NAME,
-          { paymentId },
-          {
-            delay: effectiveDelayMs,
-            jobId: generateCancelPaymentJobId(paymentId),
-            attempts: 3,
-            backoff: { type: 'exponential', delay: 5_000 },
-            removeOnComplete: true,
-            removeOnFail: 100,
-          },
-        ),
+        this.paymentQueue!.add(CANCEL_PAYMENT_JOB_NAME, payload, {
+          delay: effectiveDelayMs,
+          jobId,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5_000 },
+          removeOnComplete: true,
+          removeOnFail: 100,
+        }),
       )
     } catch (error) {
       this.logger.error(
+        {
+          paymentId,
+          jobId,
+          ...(activeRequestId ? { requestId: activeRequestId } : {}),
+          err: error instanceof Error ? error : new Error(String(error)),
+        },
         `Failed to add cancellation job for payment ${paymentId}`,
-        error instanceof Error ? error.stack : String(error),
       )
     }
   }
@@ -77,15 +85,28 @@ export class PaymentProducer {
     if (!this.paymentQueue) return
 
     const jobId = generateCancelPaymentJobId(paymentId)
+    const activeRequestId = getCurrentRequestId()
     try {
       const removed = await this.withTimeout(() => this.paymentQueue!.remove(jobId))
       if (removed === 0) {
-        this.logger.warn(`Could not remove locked job ${jobId}`)
+        this.logger.warn(
+          {
+            paymentId,
+            jobId,
+            ...(activeRequestId ? { requestId: activeRequestId } : {}),
+          },
+          `Could not remove locked job ${jobId}`,
+        )
       }
     } catch (error) {
       this.logger.error(
+        {
+          paymentId,
+          jobId,
+          ...(activeRequestId ? { requestId: activeRequestId } : {}),
+          err: error instanceof Error ? error : new Error(String(error)),
+        },
         `Failed to remove cancellation job for payment ${paymentId}`,
-        error instanceof Error ? error.stack : String(error),
       )
     }
   }

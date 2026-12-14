@@ -1,8 +1,10 @@
 import { BullModule } from '@nestjs/bullmq'
-import { Module } from '@nestjs/common'
-import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core'
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common'
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE, ApplicationConfig } from '@nestjs/core'
+import { ScheduleModule } from '@nestjs/schedule'
 import { ThrottlerModule } from '@nestjs/throttler'
 import { AcceptLanguageResolver, I18nModule, QueryResolver } from 'nestjs-i18n'
+import { LoggerModule } from 'nestjs-pino'
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod'
 import * as path from 'path'
 import { AppController } from './app.controller'
@@ -28,11 +30,18 @@ import { ProductTranslationModule } from './modules/product-translation/product-
 import { CartModule } from './modules/cart/cart.module'
 import { OrderModule } from './modules/order/order.module'
 import { PaymentModule } from './modules/payment/payment.module'
+import { MaintenanceModule } from './modules/maintenance/maintenance.module'
 import { envConfig } from './shared/config/env.config'
+import { buildPinoHttpOptions } from './shared/config/logger.config'
 import { parseRedisConnectionOptions } from './shared/config/redis.config'
+import { RequestContextMiddleware } from './shared/logger/request-context.middleware'
 import { RedisThrottlerStorage } from './shared/services/redis-throttler.storage'
 @Module({
   imports: [
+    LoggerModule.forRoot({
+      pinoHttp: buildPinoHttpOptions(),
+    }),
+    ScheduleModule.forRoot(),
     I18nModule.forRoot({
       fallbackLanguage: 'en',
       loaderOptions: {
@@ -72,6 +81,7 @@ import { RedisThrottlerStorage } from './shared/services/redis-throttler.storage
     CartModule,
     OrderModule,
     PaymentModule,
+    MaintenanceModule,
     ...(envConfig.REDIS_URL
       ? [
           BullModule.forRoot({
@@ -109,4 +119,15 @@ import { RedisThrottlerStorage } from './shared/services/redis-throttler.storage
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  constructor(private readonly applicationConfig: ApplicationConfig) {}
+
+  configure(consumer: MiddlewareConsumer): void {
+    const prefix = this.applicationConfig.getGlobalPrefix()
+    const wildcardPath = prefix ? '{/*splat}' : '/{*splat}'
+    consumer.apply(RequestContextMiddleware).forRoutes({
+      path: wildcardPath,
+      method: RequestMethod.ALL,
+    })
+  }
+}
