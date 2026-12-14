@@ -8,6 +8,7 @@ import { IS_PUBLIC_KEY, SKIP_PERMISSION_KEY } from 'src/shared/constants/auth.co
 import { HTTPMethod, HTTPMethodType } from 'src/shared/constants/http-method.constant'
 import { RoleName } from 'src/shared/constants/role.constant'
 import { PrismaService } from 'src/shared/services/prisma.service'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 
 export interface SyncPermissionRoute {
   path: string
@@ -24,6 +25,7 @@ export interface ExtraActivePermission {
 
 export interface PermissionSyncResult {
   dryRun: boolean
+  adminRoleId: number
   totalScanned: number
   toCreate: SyncPermissionRoute[]
   createdCount: number
@@ -34,6 +36,7 @@ export interface PermissionSyncResult {
 export interface PermissionSyncOptions {
   dryRun?: boolean
   adminRoleName?: string
+  rbacCacheService?: RbacCacheService
 }
 
 const UNSUPPORTED_PATH_PATTERN = /[*+?()]/
@@ -211,6 +214,7 @@ export async function syncPermissions(
 
     return {
       dryRun: true,
+      adminRoleId: adminRole.id,
       totalScanned: routes.length,
       toCreate,
       createdCount: 0,
@@ -219,7 +223,7 @@ export async function syncPermissions(
     }
   }
 
-  return prismaService.$transaction(async (tx) => {
+  const result = await prismaService.$transaction(async (tx) => {
     const existingActive = await tx.permission.findMany({
       where: { deletedAt: null },
       select: { id: true, path: true, method: true, module: true },
@@ -273,6 +277,7 @@ export async function syncPermissions(
 
     return {
       dryRun: false,
+      adminRoleId: adminRole.id,
       totalScanned: routes.length,
       toCreate,
       createdCount,
@@ -280,6 +285,12 @@ export async function syncPermissions(
       extraActivePermissions,
     }
   })
+
+  if (result.adminConnectedCount > 0 && options.rbacCacheService) {
+    await options.rbacCacheService.invalidateRole(result.adminRoleId)
+  }
+
+  return result
 }
 
 async function main() {
@@ -294,7 +305,8 @@ async function main() {
     const prismaService = app.get(PrismaService)
 
     const routes = collectProtectedRoutes(discoveryService, metadataScanner, envConfig.API_PREFIX)
-    const result = await syncPermissions(prismaService, routes, { dryRun })
+    const rbacCacheService = !dryRun && envConfig.REDIS_URL ? app.get(RbacCacheService) : undefined
+    const result = await syncPermissions(prismaService, routes, { dryRun, rbacCacheService })
 
     console.log(`[permissions:sync] Mode: ${dryRun ? 'DRY-RUN' : 'APPLIED'}`)
     console.log(`[permissions:sync] Scanned protected routes: ${result.totalScanned}`)

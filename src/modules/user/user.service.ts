@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { User } from '@prisma/client'
 import { UserStatus } from 'src/shared/constants/auth.constant'
 import { ForbiddenAccessException, NotFoundRecordException } from 'src/shared/error'
@@ -11,6 +11,7 @@ import { PaginationQueryType } from 'src/shared/models/request.model'
 import { SharedRoleRepository } from 'src/shared/repositories/shared-role.repo'
 import { SharedUserRepository } from 'src/shared/repositories/shared-user.repo'
 import { HashingService } from 'src/shared/services/hashing.service'
+import { RbacCacheService } from 'src/shared/services/rbac-cache.service'
 import { CannotUpdateOrDeleteYourselfException, RoleNotFoundException, UserAlreadyExistsException } from './user.error'
 import { CreateUserBodyType, UpdateUserBodyType } from './user.model'
 import { UserRepo } from './user.repo'
@@ -22,6 +23,7 @@ export class UserService {
     private readonly hashingService: HashingService,
     private readonly sharedUserRepository: SharedUserRepository,
     private readonly sharedRoleRepository: SharedRoleRepository,
+    @Optional() private readonly rbacCacheService?: RbacCacheService,
   ) {}
 
   // Kiểm tra có tự update/delete chính mình không
@@ -135,11 +137,13 @@ export class UserService {
         updateData.password = await this.hashingService.hash(password)
       }
 
-      return await this.userRepo.update({
+      const updatedUser = await this.userRepo.update({
         id,
         data: updateData,
         revokeSessions: data.status !== UserStatus.ACTIVE || Boolean(password),
       })
+      await this.rbacCacheService?.invalidateUser(id)
+      return updatedUser
     } catch (error) {
       if (isNotFoundPrismaError(error)) {
         throw NotFoundRecordException
@@ -166,6 +170,7 @@ export class UserService {
       await this.verifyRole({ actorUserId: deletedById, roleIdTarget: targetUser.roleId })
 
       await this.userRepo.delete({ id, deletedById })
+      await this.rbacCacheService?.invalidateUser(id)
       return {
         message: 'User deleted successfully',
       }
