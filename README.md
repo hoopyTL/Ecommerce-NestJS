@@ -137,6 +137,7 @@ Full methodology, per-query `EXPLAIN (ANALYZE, BUFFERS)` breakdowns, and honest 
 | Service | Endpoint | Notes |
 | --- | --- | --- |
 | **Frontend Storefront (Vercel)** | [https://vendora-hoopy.vercel.app](https://vendora-hoopy.vercel.app) | Connected via `VITE_API_URL`; origin whitelisted in `CORS_ORIGINS` |
+| **Companion Frontend Repo** | [https://github.com/hoopyTL/Ecommerce-Client](https://github.com/hoopyTL/Ecommerce-Client) | React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4 + TanStack Query v5 |
 | **Swagger / OpenAPI** | [https://ecommerce-api-production-2cd0ba6f.up.railway.app/docs](https://ecommerce-api-production-2cd0ba6f.up.railway.app/docs) | Interactive API docs generated via `cleanupOpenApiDoc` |
 | **API Health (Readiness)** | [https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1/health/ready](https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1/health/ready) | Live PostgreSQL & Redis readiness check (`200 OK`) |
 | **API Base URL (Railway)** | `https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1` | REST prefix for API clients (copy-paste for Postman / `VITE_API_URL`) |
