@@ -1,10 +1,10 @@
 {
   "name": "ecommerce-api-nestjs",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "description": "Multi-vendor E-commerce REST API built with NestJS, Prisma, PostgreSQL, and Zod",
   "author": "",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"prisma/**/*.ts\" \"perf/scripts/**/*.ts\"",
