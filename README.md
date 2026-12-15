@@ -137,8 +137,9 @@ Full methodology, per-query `EXPLAIN (ANALYZE, BUFFERS)` breakdowns, and honest 
 | Service | Endpoint | Notes |
 | --- | --- | --- |
 | **Frontend Storefront (Vercel)** | [https://vendora-hoopy.vercel.app](https://vendora-hoopy.vercel.app) | Connected via `VITE_API_URL`; origin whitelisted in `CORS_ORIGINS` |
-| **API Base URL (Railway)** | [https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1](https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1) | Readiness probe at [`/api/v1/health/ready`](https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1/health/ready) |
 | **Swagger / OpenAPI** | [https://ecommerce-api-production-2cd0ba6f.up.railway.app/docs](https://ecommerce-api-production-2cd0ba6f.up.railway.app/docs) | Interactive API docs generated via `cleanupOpenApiDoc` |
+| **API Health (Readiness)** | [https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1/health/ready](https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1/health/ready) | Live PostgreSQL & Redis readiness check (`200 OK`) |
+| **API Base URL (Railway)** | `https://ecommerce-api-production-2cd0ba6f.up.railway.app/api/v1` | REST prefix for API clients (copy-paste for Postman / `VITE_API_URL`) |
 
 Production builds use the single-stage [Dockerfile](Dockerfile) (`node:22-alpine`, non-root `USER node`) and [railway.toml](railway.toml), which runs idempotent `npx prisma migrate deploy && npm run prisma:seed && npm run permissions:sync` in `preDeployCommand` before starting `npm run start:prod`. Showcase demo data (`npm run prisma:seed:demo -- --confirm-demo`) is run manually once rather than inside `preDeployCommand`. Every push and PR to `main` is verified by [.github/workflows/ci.yml](.github/workflows/ci.yml) (lint, typecheck, build, migrations, RBAC sync, unit & live E2E suites, and `docker build`).
 
