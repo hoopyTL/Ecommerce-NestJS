@@ -30,7 +30,7 @@ async function main() {
     console.log(`[seed:dev] Categories: +${summary.categoriesCreated} created, ${summary.categoriesSkipped} skipped`)
     console.log(`[seed:dev] Products: +${summary.productsCreated} created, ${summary.productsSkipped} skipped`)
     console.log(
-      `[seed:dev] SKUs created: +${summary.skusCreated} | Translations created: +${summary.translationsCreated}`,
+      `[seed:dev] SKUs created: +${summary.skusCreated} | Translations: +${summary.translationsCreated} created, ${summary.translationsUpdated} updated`,
     )
     console.log('[seed:dev] Dev accounts ready for Postman / Frontend:')
     for (const account of summary.devAccounts) {

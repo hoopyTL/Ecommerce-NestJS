@@ -104,8 +104,8 @@ export const DEMO_USERS: DemoUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '65 Le Loi, Quan 1, TP. Ho Chi Minh',
-        description: 'Gian hang chinh hang chuyen thiet bi Apple, Samsung, Sony va phu kien ban lam viec.',
+        address: '65 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
+        description: 'Gian hàng chính hãng chuyên thiết bị Apple, Samsung, Sony và phụ kiện bàn làm việc.',
       },
       {
         languageId: 'en',
@@ -125,8 +125,8 @@ export const DEMO_USERS: DemoUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '28 Hai Ba Trung, Quan Hoan Kiem, Ha Noi',
-        description: 'Bo suu tap giay the thao, trang phuc toi gian va balo ung dung hang ngay.',
+        address: '28 Hai Bà Trưng, Quận Hoàn Kiếm, Hà Nội',
+        description: 'Bộ sưu tập giày thể thao, trang phục tối giản và balo ứng dụng hằng ngày.',
       },
       {
         languageId: 'en',
@@ -146,8 +146,8 @@ export const DEMO_USERS: DemoUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '102 Nguyen Van Troi, Quan Phu Nhuan, TP. Ho Chi Minh',
-        description: 'Tai khoan khach hang mau dung cho showcase gio hang va don hang.',
+        address: '102 Nguyễn Văn Trỗi, Quận Phú Nhuận, TP. Hồ Chí Minh',
+        description: 'Tài khoản khách hàng mẫu dùng cho showcase giỏ hàng và đơn hàng.',
       },
       {
         languageId: 'en',
@@ -164,7 +164,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
     name: 'Apple',
     logoAsset: 'brands/apple.webp',
     translations: [
-      { languageId: 'vi', name: 'Apple', description: 'He sinh thai iPhone, MacBook, iPad va thiet bi deo cao cap.' },
+      { languageId: 'vi', name: 'Apple', description: 'Hệ sinh thái iPhone, MacBook, iPad và thiết bị đeo cao cấp.' },
       { languageId: 'en', name: 'Apple', description: 'Flagship smartphones, Mac laptops, iPad, and wearables.' },
     ],
   },
@@ -176,7 +176,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Samsung',
-        description: 'Thiet bi di dong Galaxy, dien thoai gap va dong ho thong minh.',
+        description: 'Thiết bị di động Galaxy, điện thoại gập và đồng hồ thông minh.',
       },
       { languageId: 'en', name: 'Samsung', description: 'Galaxy smartphones, foldables, tablets, and smartwatches.' },
     ],
@@ -189,7 +189,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Sony',
-        description: 'Tai nghe chong on chu dong va thiet bi am thanh do phan giai cao.',
+        description: 'Tai nghe chống ồn chủ động và thiết bị âm thanh độ phân giải cao.',
       },
       { languageId: 'en', name: 'Sony', description: 'Active noise-canceling headphones and high-resolution audio.' },
     ],
@@ -199,7 +199,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
     name: 'Logitech',
     logoAsset: 'brands/logitech.webp',
     translations: [
-      { languageId: 'vi', name: 'Logitech', description: 'Chuot va ban phim khong day dong MX cho dan chuyen nghiep.' },
+      { languageId: 'vi', name: 'Logitech', description: 'Chuột và bàn phím không dây dòng MX cho dân chuyên nghiệp.' },
       { languageId: 'en', name: 'Logitech', description: 'MX wireless mice and keyboards crafted for productivity.' },
     ],
   },
@@ -208,7 +208,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
     name: 'Nike',
     logoAsset: 'brands/nike.webp',
     translations: [
-      { languageId: 'vi', name: 'Nike', description: 'Giay the thao, giay chay bo va balo chinh hang.' },
+      { languageId: 'vi', name: 'Nike', description: 'Giày thể thao, giày chạy bộ và balo chính hãng.' },
       { languageId: 'en', name: 'Nike', description: 'Performance running footwear, classic sneakers, and carry.' },
     ],
   },
@@ -217,7 +217,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
     name: 'Uniqlo',
     logoAsset: 'brands/uniqlo.webp',
     translations: [
-      { languageId: 'vi', name: 'Uniqlo', description: 'Trang phuc LifeWear toi gian tu Nhat Ban.' },
+      { languageId: 'vi', name: 'Uniqlo', description: 'Trang phục LifeWear tối giản từ Nhật Bản.' },
       { languageId: 'en', name: 'Uniqlo', description: 'Minimalist Japanese LifeWear apparel for daily comfort.' },
     ],
   },
@@ -226,7 +226,7 @@ export const DEMO_BRANDS: DemoBrandFixture[] = [
     name: 'Adidas',
     logoAsset: 'brands/adidas.webp',
     translations: [
-      { languageId: 'vi', name: 'Adidas', description: 'Dong giay Originals bieu tuong va cong nghe dem BOOST.' },
+      { languageId: 'vi', name: 'Adidas', description: 'Dòng giày Originals biểu tượng và công nghệ đệm BOOST.' },
       { languageId: 'en', name: 'Adidas', description: 'Iconic Originals silhouettes and BOOST running footwear.' },
     ],
   },
@@ -242,8 +242,8 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Thiet bi dien tu',
-        description: 'Dien thoai, may tinh xach tay, may tinh bang va am thanh.',
+        name: 'Thiết bị điện tử',
+        description: 'Điện thoại, máy tính xách tay, máy tính bảng và âm thanh.',
       },
       { languageId: 'en', name: 'Electronics', description: 'Smartphones, laptops, tablets, and personal audio.' },
     ],
@@ -254,7 +254,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/fashion.webp',
     parentKey: null,
     translations: [
-      { languageId: 'vi', name: 'Thoi trang', description: 'Ao thun, ao khoac va giay the thao chinh hang.' },
+      { languageId: 'vi', name: 'Thời trang', description: 'Áo thun, áo khoác và giày thể thao chính hãng.' },
       { languageId: 'en', name: 'Fashion', description: 'Everyday apparel, outerwear, and sneakers.' },
     ],
   },
@@ -264,7 +264,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/accessories.webp',
     parentKey: null,
     translations: [
-      { languageId: 'vi', name: 'Phu kien', description: 'Dong ho thong minh, op lung va balo di chuyen.' },
+      { languageId: 'vi', name: 'Phụ kiện', description: 'Đồng hồ thông minh, ốp lưng và balo di chuyển.' },
       { languageId: 'en', name: 'Accessories', description: 'Smartwatches, protective cases, and everyday backpacks.' },
     ],
   },
@@ -274,7 +274,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/workspace.webp',
     parentKey: null,
     translations: [
-      { languageId: 'vi', name: 'Ban lam viec', description: 'Ban phim, chuot cong thai hoc va phu kien van phong.' },
+      { languageId: 'vi', name: 'Bàn làm việc', description: 'Bàn phím, chuột công thái học và phụ kiện văn phòng.' },
       { languageId: 'en', name: 'Workspace', description: 'Ergonomic mice, wireless keyboards, and desk accessories.' },
     ],
   },
@@ -285,7 +285,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/smartphones.webp',
     parentKey: 'electronics',
     translations: [
-      { languageId: 'vi', name: 'Dien thoai thong minh', description: 'Dien thoai flagship va man hinh gap.' },
+      { languageId: 'vi', name: 'Điện thoại thông minh', description: 'Điện thoại flagship và màn hình gập.' },
       { languageId: 'en', name: 'Smartphones', description: 'Flagship and foldable smartphones.' },
     ],
   },
@@ -295,7 +295,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/laptops.webp',
     parentKey: 'electronics',
     translations: [
-      { languageId: 'vi', name: 'May tinh xach tay', description: 'Ultrabook mong nhe va may tinh bang.' },
+      { languageId: 'vi', name: 'Máy tính xách tay', description: 'Ultrabook mỏng nhẹ và máy tính bảng.' },
       { languageId: 'en', name: 'Laptops', description: 'Ultraportable laptops and pro tablets.' },
     ],
   },
@@ -305,7 +305,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/audio.webp',
     parentKey: 'electronics',
     translations: [
-      { languageId: 'vi', name: 'Am thanh', description: 'Tai nghe ANC, true wireless va loa di dong.' },
+      { languageId: 'vi', name: 'Âm thanh', description: 'Tai nghe ANC, true wireless và loa di động.' },
       { languageId: 'en', name: 'Audio', description: 'ANC headphones, earbuds, and portable speakers.' },
     ],
   },
@@ -315,7 +315,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/tshirts.webp',
     parentKey: 'fashion',
     translations: [
-      { languageId: 'vi', name: 'Ao thun', description: 'Ao thun cotton cao cap mac hang ngay.' },
+      { languageId: 'vi', name: 'Áo thun', description: 'Áo thun cotton cao cấp mặc hằng ngày.' },
       { languageId: 'en', name: 'T-Shirts', description: 'Supima cotton and breathable daily tees.' },
     ],
   },
@@ -325,7 +325,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/sneakers.webp',
     parentKey: 'fashion',
     translations: [
-      { languageId: 'vi', name: 'Giay the thao', description: 'Giay lifestyle co dien va giay chay bo.' },
+      { languageId: 'vi', name: 'Giày thể thao', description: 'Giày lifestyle cổ điển và giày chạy bộ.' },
       { languageId: 'en', name: 'Sneakers', description: 'Lifestyle classics and road running shoes.' },
     ],
   },
@@ -335,7 +335,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/outerwear.webp',
     parentKey: 'fashion',
     translations: [
-      { languageId: 'vi', name: 'Ao khoac', description: 'Ao khoac chong nang va hoodie nhe.' },
+      { languageId: 'vi', name: 'Áo khoác', description: 'Áo khoác chống nắng và hoodie nhẹ.' },
       { languageId: 'en', name: 'Outerwear', description: 'Breathable zip hoodies and lightweight layers.' },
     ],
   },
@@ -345,7 +345,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/backpacks.webp',
     parentKey: 'accessories',
     translations: [
-      { languageId: 'vi', name: 'Balo', description: 'Balo dung laptop va di lam hang ngay.' },
+      { languageId: 'vi', name: 'Balo', description: 'Balo đựng laptop và đi làm hằng ngày.' },
       { languageId: 'en', name: 'Backpacks', description: 'Laptop-ready commute and travel backpacks.' },
     ],
   },
@@ -355,7 +355,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/smartwatches.webp',
     parentKey: 'accessories',
     translations: [
-      { languageId: 'vi', name: 'Dong ho thong minh', description: 'Theo doi suc khoe va tap luyen.' },
+      { languageId: 'vi', name: 'Đồng hồ thông minh', description: 'Theo dõi sức khỏe và tập luyện.' },
       { languageId: 'en', name: 'Smartwatches', description: 'Health tracking and fitness wearables.' },
     ],
   },
@@ -365,7 +365,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/phone-cases.webp',
     parentKey: 'accessories',
     translations: [
-      { languageId: 'vi', name: 'Op lung dien thoai', description: 'Op lung MagSafe va bao ve chong soc.' },
+      { languageId: 'vi', name: 'Ốp lưng điện thoại', description: 'Ốp lưng MagSafe và bảo vệ chống sốc.' },
       { languageId: 'en', name: 'Phone Cases', description: 'MagSafe silicone and protective cases.' },
     ],
   },
@@ -375,7 +375,7 @@ export const DEMO_CATEGORIES: DemoCategoryFixture[] = [
     logoAsset: 'categories/peripherals.webp',
     parentKey: 'workspace',
     translations: [
-      { languageId: 'vi', name: 'Thiet bi ngoai vi', description: 'Chuot khong day va ban phim da ket noi.' },
+      { languageId: 'vi', name: 'Thiết bị ngoại vi', description: 'Chuột không dây và bàn phím đa kết nối.' },
       { languageId: 'en', name: 'Peripherals', description: 'Wireless mice and multi-device keyboards.' },
     ],
   },
@@ -405,8 +405,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'iPhone 16 Pro Khung Titan Chinh Hang',
-        description: 'Chip A18 Pro, camera 48MP Fusion, nut Dieu khien Camera va khung titan cao cap.',
+        name: 'iPhone 16 Pro Khung Titan Chính Hãng',
+        description: 'Chip A18 Pro, camera 48MP Fusion, nút Điều khiển Camera và khung titan cao cấp.',
       },
       {
         languageId: 'en',
@@ -438,8 +438,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'iPhone 16 Plus Man Hinh 6.7 inch',
-        description: 'Thoi luong pin vuot troi, chip A18 va man hinh Super Retina XDR sac net.',
+        name: 'iPhone 16 Plus Màn Hình 6.7 inch',
+        description: 'Thời lượng pin vượt trội, chip A18 và màn hình Super Retina XDR sắc nét.',
       },
       {
         languageId: 'en',
@@ -468,7 +468,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'MacBook Air 13 inch M3 16GB/256GB',
-        description: 'Thiet ke khong quat im lang, pin len den 18 gio va hieu nang Apple M3.',
+        description: 'Thiết kế không quạt im lặng, pin lên đến 18 giờ và hiệu năng Apple M3.',
       },
       {
         languageId: 'en',
@@ -496,7 +496,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'MacBook Pro 14 inch M4 Space Black',
-        description: 'Man hinh Liquid Retina XDR 120Hz, 3 cong Thunderbolt 4 va hieu nang do hoa M4.',
+        description: 'Màn hình Liquid Retina XDR 120Hz, 3 cổng Thunderbolt 4 và hiệu năng đồ họa M4.',
       },
       {
         languageId: 'en',
@@ -524,7 +524,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'iPad Air 11 inch Chip M2',
-        description: 'Ho tro Apple Pencil Pro, camera ngang Center Stage va chip M2 muot ma.',
+        description: 'Hỗ trợ Apple Pencil Pro, camera ngang Center Stage và chip M2 mượt mà.',
       },
       {
         languageId: 'en',
@@ -548,8 +548,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Tai nghe AirPods Pro 2 Cong USB-C',
-        description: 'Chip H2 chong on chu dong gap doi, am thanh thich ung va hop sac MagSafe USB-C.',
+        name: 'Tai nghe AirPods Pro 2 Cổng USB-C',
+        description: 'Chip H2 chống ồn chủ động gấp đôi, âm thanh thích ứng và hộp sạc MagSafe USB-C.',
       },
       {
         languageId: 'en',
@@ -577,7 +577,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Apple Watch Series 10 GPS',
-        description: 'Man hinh OLED goc rong mong nhe, sac nhanh 80% trong 30 phut va cam bien suc khoe toan dien.',
+        description: 'Màn hình OLED góc rộng mỏng nhẹ, sạc nhanh 80% trong 30 phút và cảm biến sức khỏe toàn diện.',
       },
       {
         languageId: 'en',
@@ -605,8 +605,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Op lung Silicone MagSafe Chinh Hang Apple',
-        description: 'Be mat silicone mem min, lot microfiber chong tray va vong nam cham MagSafe chinh xac.',
+        name: 'Ốp lưng Silicone MagSafe Chính Hãng Apple',
+        description: 'Bề mặt silicone mềm mịn, lót microfiber chống trầy và vòng nam châm MagSafe chính xác.',
       },
       {
         languageId: 'en',
@@ -649,7 +649,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Samsung Galaxy S25 Ultra 5G',
-        description: 'But S Pen tich hop, camera 200MP zoom quang hoc va bo tinh nang Galaxy AI.',
+        description: 'Bút S Pen tích hợp, camera 200MP zoom quang học và bộ tính năng Galaxy AI.',
       },
       {
         languageId: 'en',
@@ -677,7 +677,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Samsung Galaxy Z Flip6 256GB',
-        description: 'Thiet ke gap gon thoi trang, man hinh ngoai FlexWindow va camera 50MP sac net.',
+        description: 'Thiết kế gập gọn thời trang, màn hình ngoài FlexWindow và camera 50MP sắc nét.',
       },
       {
         languageId: 'en',
@@ -704,8 +704,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'May tinh bang Samsung Galaxy Tab S10+',
-        description: 'Man hinh Dynamic AMOLED 2X chong choi 12.4 inch, kem but S Pen va khang nuoc IP68.',
+        name: 'Máy tính bảng Samsung Galaxy Tab S10+',
+        description: 'Màn hình Dynamic AMOLED 2X chống chói 12.4 inch, kèm bút S Pen và kháng nước IP68.',
       },
       {
         languageId: 'en',
@@ -732,8 +732,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dong ho thong minh Samsung Galaxy Watch 7',
-        description: 'Cam bien BioActive the he moi, GPS tan so kep va phan tich giac ngu chuyen sau.',
+        name: 'Đồng hồ thông minh Samsung Galaxy Watch 7',
+        description: 'Cảm biến BioActive thế hệ mới, GPS tần số kép và phân tích giấc ngủ chuyên sâu.',
       },
       {
         languageId: 'en',
@@ -760,8 +760,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Tai nghe chup tai chong on Sony WH-1000XM5',
-        description: '8 micro chong on hang dau, ket noi da diem va thoi luong pin den 30 gio.',
+        name: 'Tai nghe chụp tai chống ồn Sony WH-1000XM5',
+        description: '8 micro chống ồn hàng đầu, kết nối đa điểm và thời lượng pin đến 30 giờ.',
       },
       {
         languageId: 'en',
@@ -789,7 +789,7 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Tai nghe True Wireless Sony WF-1000XM5',
-        description: 'Thiet ke nho gon em ai, ho tro LDAC Hi-Res Audio va chong on chu dong vuot troi.',
+        description: 'Thiết kế nhỏ gọn êm ái, hỗ trợ LDAC Hi-Res Audio và chống ồn chủ động vượt trội.',
       },
       {
         languageId: 'en',
@@ -816,8 +816,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Loa Bluetooth di dong Sony LinkBuds Speaker',
-        description: 'Mang loa X-Balanced trong treo, de sac tien loi va chong tia nuoc IPX4.',
+        name: 'Loa Bluetooth di động Sony LinkBuds Speaker',
+        description: 'Màng loa X-Balanced trong trẻo, đế sạc tiện lợi và chống tia nước IPX4.',
       },
       {
         languageId: 'en',
@@ -844,8 +844,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Chuot khong day Logitech MX Master 3S',
-        description: 'Cam bien 8.000 DPI tren kinh, cuon dien tu MagSpeed va nut bam yen tinh.',
+        name: 'Chuột không dây Logitech MX Master 3S',
+        description: 'Cảm biến 8.000 DPI trên kính, cuộn điện từ MagSpeed và nút bấm yên tĩnh.',
       },
       {
         languageId: 'en',
@@ -872,8 +872,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ban phim khong day Logitech MX Keys S',
-        description: 'Phim lom om ngon tay, den nen thong minh tu bat va chuyen nhanh 3 thiet bi.',
+        name: 'Bàn phím không dây Logitech MX Keys S',
+        description: 'Phím lõm ôm ngón tay, đèn nền thông minh tự bật và chuyển nhanh 3 thiết bị.',
       },
       {
         languageId: 'en',
@@ -907,8 +907,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: "Giay Sneaker Nike Air Force 1 '07",
-        description: 'Da hat cao cap, bo dem Nike Air em ai va kieu dang bieu tuong de phoi do.',
+        name: "Giày Sneaker Nike Air Force 1 '07",
+        description: 'Da hạt cao cấp, bộ đệm Nike Air êm ái và kiểu dáng biểu tượng dễ phối đồ.',
       },
       {
         languageId: 'en',
@@ -937,8 +937,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Giay chay bo Nike Air Zoom Pegasus 41',
-        description: 'Bo dem ReactX dan hoi cao ket hop hai tui khi Air Zoom va than luoi thoang khi.',
+        name: 'Giày chạy bộ Nike Air Zoom Pegasus 41',
+        description: 'Bộ đệm ReactX đàn hồi cao kết hợp hai túi khí Air Zoom và thân lưới thoáng khí.',
       },
       {
         languageId: 'en',
@@ -965,8 +965,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Balo Nike Heritage 25L Ngan Laptop 15 inch',
-        description: 'Vai polyester det day ben bi, ngan chong soc laptop 15 inch va quai deo em ai.',
+        name: 'Balo Nike Heritage 25L Ngăn Laptop 15 inch',
+        description: 'Vải polyester dệt dày bền bỉ, ngăn chống sốc laptop 15 inch và quai đeo êm ái.',
       },
       {
         languageId: 'en',
@@ -994,8 +994,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Giay chay bo Adidas Ultraboost 5',
-        description: 'De giua Light BOOST sieu nhe, than Primeknit om chan va de ngoai cao su Continental.',
+        name: 'Giày chạy bộ Adidas Ultraboost 5',
+        description: 'Đế giữa Light BOOST siêu nhẹ, thân Primeknit ôm chân và đế ngoài cao su Continental.',
       },
       {
         languageId: 'en',
@@ -1027,8 +1027,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Giay Adidas Originals Samba OG',
-        description: 'Da mem phoi mui da lon chu T co dien va de gum bam san dac trung.',
+        name: 'Giày Adidas Originals Samba OG',
+        description: 'Da mềm phối mũi da lộn chữ T cổ điển và đế gum bám sàn đặc trưng.',
       },
       {
         languageId: 'en',
@@ -1060,8 +1060,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ao thun co tron Uniqlo 100% Cotton Supima',
-        description: 'Soi bong Supima dai muot, it xu long va phom dang toi gian mac quanh nam.',
+        name: 'Áo thun cổ tròn Uniqlo 100% Cotton Supima',
+        description: 'Sợi bông Supima dài mượt, ít xù lông và phom dáng tối giản mặc quanh năm.',
       },
       {
         languageId: 'en',
@@ -1089,8 +1089,8 @@ export const DEMO_PRODUCTS: DemoProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ao khoac chong nang Uniqlo AIRism UV UPF50+',
-        description: 'Chat lieu luoi AIRism mat lanh, chong tia UV UPF50+ va gap gon mang theo tien loi.',
+        name: 'Áo khoác chống nắng Uniqlo AIRism UV UPF50+',
+        description: 'Chất liệu lưới AIRism mát lạnh, chống tia UV UPF50+ và gấp gọn mang theo tiện lợi.',
       },
       {
         languageId: 'en',

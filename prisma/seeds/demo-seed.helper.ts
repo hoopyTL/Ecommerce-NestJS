@@ -21,12 +21,15 @@ export interface DemoSeedCliArgs {
   confirmDemo: boolean
   reset: boolean
   allowLocalFallback: boolean
+  syncPasswords: boolean
 }
 
 export interface DemoSeedOptions {
   confirmDemo?: boolean
   reset?: boolean
   allowLocalFallback?: boolean
+  syncPasswords?: boolean
+  hasExplicitPassword?: boolean
   nodeEnv?: string
   password?: string
   now?: Date
@@ -58,6 +61,7 @@ export interface DemoSeedSummary {
   sellerPermissionsConnected: number
   usersCreated: number
   usersSkipped: number
+  passwordsUpdated: number
   brandsCreated: number
   brandsSkipped: number
   categoriesCreated: number
@@ -65,6 +69,8 @@ export interface DemoSeedSummary {
   productsCreated: number
   productsSkipped: number
   skusCreated: number
+  translationsCreated: number
+  translationsUpdated: number
   cartItemsCreated: number
   ordersCreated: number
   demoAccounts: Array<{ email: string; password: string; role: string; userId: number }>
@@ -76,6 +82,7 @@ export function parseDemoSeedCliArgs(argv: string[]): DemoSeedCliArgs {
   let confirmDemo = false
   let reset = false
   let allowLocalFallback = false
+  let syncPasswords = false
   const unknownArgs: string[] = []
 
   for (const arg of argv) {
@@ -85,6 +92,8 @@ export function parseDemoSeedCliArgs(argv: string[]): DemoSeedCliArgs {
       reset = true
     } else if (arg === '--allow-local-fallback') {
       allowLocalFallback = true
+    } else if (arg === '--sync-passwords') {
+      syncPasswords = true
     } else if (arg === '--') {
       continue
     } else {
@@ -94,11 +103,11 @@ export function parseDemoSeedCliArgs(argv: string[]): DemoSeedCliArgs {
 
   if (unknownArgs.length > 0) {
     throw new Error(
-      `Unknown CLI argument(s) for seed-demo: ${unknownArgs.join(', ')}. Supported flags: --confirm-demo, --reset, --allow-local-fallback`,
+      `Unknown CLI argument(s) for seed-demo: ${unknownArgs.join(', ')}. Supported flags: --confirm-demo, --reset, --allow-local-fallback, --sync-passwords`,
     )
   }
 
-  return { confirmDemo, reset, allowLocalFallback }
+  return { confirmDemo, reset, allowLocalFallback, syncPasswords }
 }
 
 export function assertDemoSeedConfirmed(confirmDemo: boolean): void {
@@ -268,7 +277,11 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
   const confirmDemo = options.confirmDemo ?? false
   const reset = options.reset ?? false
   const allowLocalFallback = options.allowLocalFallback ?? false
+  const syncPasswords = options.syncPasswords ?? false
   const nodeEnv = options.nodeEnv ?? envConfig.NODE_ENV
+  const hasExplicitPassword =
+    options.hasExplicitPassword ??
+    Boolean(options.password || (process.env.DEMO_SEED_PASSWORD && process.env.DEMO_SEED_PASSWORD.trim()))
   const password = options.password ?? DEMO_DEFAULT_PASSWORD
   const now = options.now ?? new Date()
   const fixtures = options.fixtures ?? DEMO_CATALOG_FIXTURES
@@ -278,6 +291,9 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
   assertDemoSeedConfirmed(confirmDemo)
   if (reset) {
     assertNonProductionEnvironment(nodeEnv)
+  }
+  if (syncPasswords && nodeEnv.trim().toLowerCase() === 'production' && !hasExplicitPassword) {
+    throw new Error('Refusing to run --sync-passwords in production without explicit DEMO_SEED_PASSWORD env var.')
   }
 
   validateDemoCatalogFixtures(fixtures, { assetsDir, checkAssetsExist: true })
@@ -406,6 +422,7 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
 
   let usersCreated = 0
   let usersSkipped = 0
+  let passwordsUpdated = 0
   let brandsCreated = 0
   let brandsSkipped = 0
   let categoriesCreated = 0
@@ -413,6 +430,8 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
   let productsCreated = 0
   let productsSkipped = 0
   let skusCreated = 0
+  let translationsCreated = 0
+  let translationsUpdated = 0
   let cartItemsCreated = 0
   let ordersCreated = 0
 
@@ -423,7 +442,14 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
     const role = roleByName.get(userFixture.roleName)!
     const existing = await prisma.user.findFirst({
       where: { email: userFixture.email, deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        password: true,
+        userTranslations: {
+          where: { deletedAt: null },
+          select: { id: true, languageId: true, address: true, description: true },
+        },
+      },
     })
 
     let userId: number
@@ -460,9 +486,56 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
       })
       userId = created.id
       usersCreated += 1
+      translationsCreated += userFixture.translations.length
     } else {
       userId = existing.id
       usersSkipped += 1
+
+      if (syncPasswords) {
+        const alreadyMatches = await hashingService.compare(password, existing.password)
+        if (!alreadyMatches) {
+          const hashedPassword = await getHashedPassword()
+          await prisma.$transaction(async (tx) => {
+            await tx.user.update({
+              where: { id: userId },
+              data: {
+                password: hashedPassword,
+                updatedById: adminActorId,
+              },
+            })
+            await tx.refreshToken.deleteMany({ where: { userId } })
+          })
+          passwordsUpdated += 1
+        }
+      }
+
+      const existingByLang = new Map(existing.userTranslations.map((t) => [t.languageId, t]))
+      for (const t of userFixture.translations) {
+        const existingTrans = existingByLang.get(t.languageId)
+        if (!existingTrans) {
+          await prisma.userTranslation.create({
+            data: {
+              userId,
+              languageId: t.languageId,
+              address: t.address,
+              description: t.description,
+              createdById: adminActorId,
+              updatedById: adminActorId,
+            },
+          })
+          translationsCreated += 1
+        } else if (existingTrans.address !== t.address || existingTrans.description !== t.description) {
+          await prisma.userTranslation.update({
+            where: { id: existingTrans.id },
+            data: {
+              address: t.address,
+              description: t.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
+        }
+      }
     }
 
     userIdByKey.set(userFixture.key, userId)
@@ -473,7 +546,13 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
   for (const brandFixture of fixtures.brands) {
     const existing = await prisma.brand.findFirst({
       where: { name: brandFixture.name, deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        brandTranslations: {
+          where: { deletedAt: null },
+          select: { id: true, languageId: true, name: true, description: true },
+        },
+      },
     })
     if (!existing) {
       const created = await prisma.brand.create({
@@ -496,9 +575,38 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
       })
       brandIdByKey.set(brandFixture.key, created.id)
       brandsCreated += 1
+      translationsCreated += brandFixture.translations.length
     } else {
       brandIdByKey.set(brandFixture.key, existing.id)
       brandsSkipped += 1
+
+      const existingByLang = new Map(existing.brandTranslations.map((t) => [t.languageId, t]))
+      for (const t of brandFixture.translations) {
+        const existingTrans = existingByLang.get(t.languageId)
+        if (!existingTrans) {
+          await prisma.brandTranslation.create({
+            data: {
+              brandId: existing.id,
+              languageId: t.languageId,
+              name: t.name,
+              description: t.description,
+              createdById: adminActorId,
+              updatedById: adminActorId,
+            },
+          })
+          translationsCreated += 1
+        } else if (existingTrans.name !== t.name || existingTrans.description !== t.description) {
+          await prisma.brandTranslation.update({
+            where: { id: existingTrans.id },
+            data: {
+              name: t.name,
+              description: t.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
+        }
+      }
     }
   }
 
@@ -510,7 +618,13 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
     const parentCategoryId = catFixture.parentKey === null ? null : (categoryIdByKey.get(catFixture.parentKey) ?? null)
     const existing = await prisma.category.findFirst({
       where: { name: catFixture.name, parentCategoryId, deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        categoryTranslations: {
+          where: { deletedAt: null },
+          select: { id: true, languageId: true, name: true, description: true },
+        },
+      },
     })
     if (!existing) {
       const created = await prisma.category.create({
@@ -534,9 +648,38 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
       })
       categoryIdByKey.set(catFixture.key, created.id)
       categoriesCreated += 1
+      translationsCreated += catFixture.translations.length
     } else {
       categoryIdByKey.set(catFixture.key, existing.id)
       categoriesSkipped += 1
+
+      const existingByLang = new Map(existing.categoryTranslations.map((t) => [t.languageId, t]))
+      for (const t of catFixture.translations) {
+        const existingTrans = existingByLang.get(t.languageId)
+        if (!existingTrans) {
+          await prisma.categoryTranslation.create({
+            data: {
+              categoryId: existing.id,
+              languageId: t.languageId,
+              name: t.name,
+              description: t.description,
+              createdById: adminActorId,
+              updatedById: adminActorId,
+            },
+          })
+          translationsCreated += 1
+        } else if (existingTrans.name !== t.name || existingTrans.description !== t.description) {
+          await prisma.categoryTranslation.update({
+            where: { id: existingTrans.id },
+            data: {
+              name: t.name,
+              description: t.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
+        }
+      }
     }
   }
 
@@ -631,11 +774,44 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
       })
       productsCreated += 1
       skusCreated += created.skus.length
+      translationsCreated += prodFixture.translations.length
     } else {
+      const syncedByLang = new Map(existing.productTranslations.map((t) => [t.languageId, { ...t }]))
+      for (const t of prodFixture.translations) {
+        const existingTrans = syncedByLang.get(t.languageId)
+        if (!existingTrans) {
+          const createdTrans = await prisma.productTranslation.create({
+            data: {
+              productId: existing.id,
+              languageId: t.languageId,
+              name: t.name,
+              description: t.description,
+              createdById: sellerId,
+              updatedById: sellerId,
+            },
+            select: { id: true, name: true, description: true, languageId: true },
+          })
+          syncedByLang.set(t.languageId, createdTrans)
+          translationsCreated += 1
+        } else if (existingTrans.name !== t.name || existingTrans.description !== t.description) {
+          const updatedTrans = await prisma.productTranslation.update({
+            where: { id: existingTrans.id },
+            data: {
+              name: t.name,
+              description: t.description,
+              updatedById: sellerId,
+            },
+            select: { id: true, name: true, description: true, languageId: true },
+          })
+          syncedByLang.set(t.languageId, updatedTrans)
+          translationsUpdated += 1
+        }
+      }
+
       productMetaByKey.set(prodFixture.key, {
         productId: existing.id,
         name: existing.name,
-        translations: existing.productTranslations,
+        translations: Array.from(syncedByLang.values()),
         skusByValue: new Map(existing.skus.map((s) => [s.value, s])),
       })
       productsSkipped += 1
@@ -726,6 +902,7 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
     sellerPermissionsConnected: missingSellerPermIds.length,
     usersCreated,
     usersSkipped,
+    passwordsUpdated,
     brandsCreated,
     brandsSkipped,
     categoriesCreated,
@@ -733,6 +910,8 @@ export async function seedDemoCatalog(prisma: PrismaClient, options: DemoSeedOpt
     productsCreated,
     productsSkipped,
     skusCreated,
+    translationsCreated,
+    translationsUpdated,
     cartItemsCreated,
     ordersCreated,
     demoAccounts,

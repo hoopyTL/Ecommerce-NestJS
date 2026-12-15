@@ -59,6 +59,7 @@ export interface DevSeedSummary {
   productsSkipped: number
   skusCreated: number
   translationsCreated: number
+  translationsUpdated: number
   devAccounts: DevSeedAccountInfo[]
 }
 
@@ -339,6 +340,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
   let productsSkipped = 0
   let skusCreated = 0
   let translationsCreated = 0
+  let translationsUpdated = 0
 
   // Hash dev password once to keep bcrypt fast across all dev accounts
   let cachedHashedPassword: string | null = null
@@ -404,7 +406,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
       for (const translation of userFixture.translations) {
         const existingTranslation = await prisma.userTranslation.findFirst({
           where: { userId, languageId: translation.languageId, deletedAt: null },
-          select: { id: true },
+          select: { id: true, address: true, description: true },
         })
         if (!existingTranslation) {
           await prisma.userTranslation.create({
@@ -418,6 +420,19 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
             },
           })
           translationsCreated += 1
+        } else if (
+          existingTranslation.address !== translation.address ||
+          existingTranslation.description !== translation.description
+        ) {
+          await prisma.userTranslation.update({
+            where: { id: existingTranslation.id },
+            data: {
+              address: translation.address,
+              description: translation.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
         }
       }
     }
@@ -474,7 +489,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
       for (const translation of brandFixture.translations) {
         const existingTranslation = await prisma.brandTranslation.findFirst({
           where: { brandId, languageId: translation.languageId, deletedAt: null },
-          select: { id: true },
+          select: { id: true, name: true, description: true },
         })
         if (!existingTranslation) {
           await prisma.brandTranslation.create({
@@ -488,6 +503,19 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
             },
           })
           translationsCreated += 1
+        } else if (
+          existingTranslation.name !== translation.name ||
+          existingTranslation.description !== translation.description
+        ) {
+          await prisma.brandTranslation.update({
+            where: { id: existingTranslation.id },
+            data: {
+              name: translation.name,
+              description: translation.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
         }
       }
     }
@@ -546,7 +574,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
       for (const translation of categoryFixture.translations) {
         const existingTranslation = await prisma.categoryTranslation.findFirst({
           where: { categoryId, languageId: translation.languageId, deletedAt: null },
-          select: { id: true },
+          select: { id: true, name: true, description: true },
         })
         if (!existingTranslation) {
           await prisma.categoryTranslation.create({
@@ -560,6 +588,19 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
             },
           })
           translationsCreated += 1
+        } else if (
+          existingTranslation.name !== translation.name ||
+          existingTranslation.description !== translation.description
+        ) {
+          await prisma.categoryTranslation.update({
+            where: { id: existingTranslation.id },
+            data: {
+              name: translation.name,
+              description: translation.description,
+              updatedById: adminActorId,
+            },
+          })
+          translationsUpdated += 1
         }
       }
     }
@@ -634,7 +675,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
       productsSkipped += 1
 
       // Do not mutate SKUs on an existing product in normal mode (preserves manual edits to variants/SKUs);
-      // only backfill missing active translations. Use --reset to recreate fixture products cleanly.
+      // sync active translations with fixtures. Use --reset to recreate fixture products cleanly.
       for (const translation of productFixture.translations) {
         const existingTranslation = await prisma.productTranslation.findFirst({
           where: {
@@ -642,7 +683,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
             languageId: translation.languageId,
             deletedAt: null,
           },
-          select: { id: true },
+          select: { id: true, name: true, description: true },
         })
         if (!existingTranslation) {
           await prisma.productTranslation.create({
@@ -656,6 +697,19 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
             },
           })
           translationsCreated += 1
+        } else if (
+          existingTranslation.name !== translation.name ||
+          existingTranslation.description !== translation.description
+        ) {
+          await prisma.productTranslation.update({
+            where: { id: existingTranslation.id },
+            data: {
+              name: translation.name,
+              description: translation.description,
+              updatedById: sellerId,
+            },
+          })
+          translationsUpdated += 1
         }
       }
     }
@@ -675,6 +729,7 @@ export async function seedDevCatalog(prisma: PrismaClient, options: DevSeedOptio
     productsSkipped,
     skusCreated,
     translationsCreated,
+    translationsUpdated,
     devAccounts,
   }
 }

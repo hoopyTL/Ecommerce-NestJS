@@ -94,8 +94,8 @@ export const DEV_USERS: DevUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '120 Nguyen Hue, Quan 1, TP. Ho Chi Minh',
-        description: 'Gian hang chinh hang chuyen thiet bi dien tu va phu kien cong nghe.',
+        address: '120 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
+        description: 'Gian hàng chính hãng chuyên thiết bị điện tử và phụ kiện công nghệ.',
       },
       {
         languageId: 'en',
@@ -115,8 +115,8 @@ export const DEV_USERS: DevUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '45 Le Loi, Quan Hai Chau, Da Nang',
-        description: 'Gian hang thoi trang ung dung, giay the thao va phu kien doi song.',
+        address: '45 Lê Lợi, Quận Hải Châu, Đà Nẵng',
+        description: 'Gian hàng thời trang ứng dụng, giày thể thao và phụ kiện đời sống.',
       },
       {
         languageId: 'en',
@@ -136,8 +136,8 @@ export const DEV_USERS: DevUserFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        address: '88 Tran Hung Dao, Quan Hoan Kiem, Ha Noi',
-        description: 'Tai khoan khach hang mac dinh cho kiem thu local.',
+        address: '88 Trần Hưng Đạo, Quận Hoàn Kiếm, Hà Nội',
+        description: 'Tài khoản khách hàng mặc định cho kiểm thử local.',
       },
       {
         languageId: 'en',
@@ -167,7 +167,7 @@ export const DEV_BRANDS: DevBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Apple',
-        description: 'Thuong hieu dien thoai, may tinh va thiet bi deo cao cap.',
+        description: 'Thương hiệu điện thoại, máy tính và thiết bị đeo cao cấp.',
       },
       {
         languageId: 'en',
@@ -184,7 +184,7 @@ export const DEV_BRANDS: DevBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Samsung',
-        description: 'Tap doan dien tu tieu dung voi he sinh thai Galaxy da dang.',
+        description: 'Tập đoàn điện tử tiêu dùng với hệ sinh thái Galaxy đa dạng.',
       },
       {
         languageId: 'en',
@@ -201,7 +201,7 @@ export const DEV_BRANDS: DevBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Sony',
-        description: 'Chuyen gia am thanh chong on, tai nghe va thiet bi giai tri.',
+        description: 'Chuyên gia âm thanh chống ồn, tai nghe và thiết bị giải trí.',
       },
       {
         languageId: 'en',
@@ -218,7 +218,7 @@ export const DEV_BRANDS: DevBrandFixture[] = [
       {
         languageId: 'vi',
         name: 'Nike',
-        description: 'Giay the thao, trang phuc tap luyen va balo chinh hang.',
+        description: 'Giày thể thao, trang phục tập luyện và balo chính hãng.',
       },
       {
         languageId: 'en',
@@ -252,8 +252,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Thiet bi dien tu',
-        description: 'Dien thoai, may tinh xach tay va thiet bi am thanh.',
+        name: 'Thiết bị điện tử',
+        description: 'Điện thoại, máy tính xách tay và thiết bị âm thanh.',
       },
       {
         languageId: 'en',
@@ -270,8 +270,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Thoi trang',
-        description: 'Ao thun, giay the thao va balo thoi trang hang ngay.',
+        name: 'Thời trang',
+        description: 'Áo thun, giày thể thao và balo thời trang hằng ngày.',
       },
       {
         languageId: 'en',
@@ -288,8 +288,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Phu kien',
-        description: 'Op lung, dong ho thong minh va phu kien di kem.',
+        name: 'Phụ kiện',
+        description: 'Ốp lưng, đồng hồ thông minh và phụ kiện đi kèm.',
       },
       {
         languageId: 'en',
@@ -307,8 +307,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dien thoai thong minh',
-        description: 'Cac dong dien thoai flagship va tam trung moi nhat.',
+        name: 'Điện thoại thông minh',
+        description: 'Các dòng điện thoại flagship và tầm trung mới nhất.',
       },
       {
         languageId: 'en',
@@ -325,8 +325,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'May tinh xach tay',
-        description: 'Laptop mong nhe cho cong viec va sang tao noi dung.',
+        name: 'Máy tính xách tay',
+        description: 'Laptop mỏng nhẹ cho công việc và sáng tạo nội dung.',
       },
       {
         languageId: 'en',
@@ -343,8 +343,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Am thanh',
-        description: 'Tai nghe chup tai, tai nghe khong day va loa di dong.',
+        name: 'Âm thanh',
+        description: 'Tai nghe chụp tai, tai nghe không dây và loa di động.',
       },
       {
         languageId: 'en',
@@ -361,8 +361,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ao thun',
-        description: 'Ao thun cotton co ban va ao ni mac hang ngay.',
+        name: 'Áo thun',
+        description: 'Áo thun cotton cơ bản và áo nỉ mặc hằng ngày.',
       },
       {
         languageId: 'en',
@@ -379,8 +379,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Giay the thao',
-        description: 'Giay sneaker co dien va giay chay bo.',
+        name: 'Giày thể thao',
+        description: 'Giày sneaker cổ điển và giày chạy bộ.',
       },
       {
         languageId: 'en',
@@ -398,7 +398,7 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
       {
         languageId: 'vi',
         name: 'Balo',
-        description: 'Balo laptop va balo di hoc, di lam gon nhe.',
+        description: 'Balo laptop và balo đi học, đi làm gọn nhẹ.',
       },
       {
         languageId: 'en',
@@ -415,8 +415,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Op lung dien thoai',
-        description: 'Op lung chong soc va op lung tu tinh MagSafe.',
+        name: 'Ốp lưng điện thoại',
+        description: 'Ốp lưng chống sốc và ốp lưng từ tính MagSafe.',
       },
       {
         languageId: 'en',
@@ -433,8 +433,8 @@ export const DEV_CATEGORIES: DevCategoryFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dong ho thong minh',
-        description: 'Dong ho theo doi suc khoe va tap luyen the thao.',
+        name: 'Đồng hồ thông minh',
+        description: 'Đồng hồ theo dõi sức khỏe và tập luyện thể thao.',
       },
       {
         languageId: 'en',
@@ -470,8 +470,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dien thoai iPhone 16 Pro Chinh Hang',
-        description: 'Khung titan ben bi, chip A18 Pro manh me va he thong camera chuyen nghiep.',
+        name: 'Điện thoại iPhone 16 Pro Chính Hãng',
+        description: 'Khung titan bền bỉ, chip A18 Pro mạnh mẽ và hệ thống camera chuyên nghiệp.',
       },
       {
         languageId: 'en',
@@ -499,7 +499,7 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Laptop MacBook Air M3 13 inch',
-        description: 'Thiet ke sieu mong khong quat, thoi luong pin den 18 gio cho cong viec di dong.',
+        description: 'Thiết kế siêu mỏng không quạt, thời lượng pin đến 18 giờ cho công việc di động.',
       },
       {
         languageId: 'en',
@@ -526,8 +526,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dien thoai Samsung Galaxy S25 Ultra',
-        description: 'Man hinh Dynamic AMOLED 2X, but S Pen tich hop va zoom quang hoc 5x.',
+        name: 'Điện thoại Samsung Galaxy S25 Ultra',
+        description: 'Màn hình Dynamic AMOLED 2X, bút S Pen tích hợp và zoom quang học 5x.',
       },
       {
         languageId: 'en',
@@ -554,8 +554,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Tai nghe chong on Sony WH-1000XM5',
-        description: 'Chong on chu dong da micro hang dau, ket noi da diem va pin 30 gio.',
+        name: 'Tai nghe chống ồn Sony WH-1000XM5',
+        description: 'Chống ồn chủ động đa micro hàng đầu, kết nối đa điểm và pin 30 giờ.',
       },
       {
         languageId: 'en',
@@ -579,8 +579,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Op lung trong suot Apple MagSafe',
-        description: 'Chat lieu polycarbonate chong o vang, tuong thich sac khong day MagSafe.',
+        name: 'Ốp lưng trong suốt Apple MagSafe',
+        description: 'Chất liệu polycarbonate chống ố vàng, tương thích sạc không dây MagSafe.',
       },
       {
         languageId: 'en',
@@ -612,8 +612,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Giay The Thao Nike Air Force 1 Co Dien',
-        description: 'Form giay bieu tuong, de dem Air em ai phu hop di hang ngay.',
+        name: 'Giày Thể Thao Nike Air Force 1 Cổ Điển',
+        description: 'Form giày biểu tượng, đế đệm Air êm ái phù hợp đi hằng ngày.',
       },
       {
         languageId: 'en',
@@ -670,7 +670,7 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
       {
         languageId: 'vi',
         name: 'Balo Nike Heritage 25L',
-        description: 'Ngan chong soc laptop 15 inch, vai polyester day dan chong tham nhe.',
+        description: 'Ngăn chống sốc laptop 15 inch, vải polyester dày dặn chống thấm nhẹ.',
       },
       {
         languageId: 'en',
@@ -694,8 +694,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ao Thun Co Tron Uniqlo Dry Nhanh Kho',
-        description: 'Vai thoang khi tham hut mo hoi tot, phu hop thoi tiet nong am.',
+        name: 'Áo Thun Cổ Tròn Uniqlo Dry Nhanh Khô',
+        description: 'Vải thoáng khí thấm hút mồ hôi tốt, phù hợp thời tiết nóng ẩm.',
       },
       {
         languageId: 'en',
@@ -745,8 +745,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Tai nghe Sony WF-1000XM6 Ban Nhap',
-        description: 'San pham dang o trang thai nhap de kiem thu khu vuc quan tri.',
+        name: 'Tai nghe Sony WF-1000XM6 Bản Nháp',
+        description: 'Sản phẩm đang ở trạng thái nháp để kiểm thử khu vực quản trị.',
       },
       {
         languageId: 'en',
@@ -773,8 +773,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Mu Chay Bo Nike Ban Nhap',
-        description: 'San pham nhap cua Shop 2 dung de kiem thu phan quyen chong IDOR.',
+        name: 'Mũ Chạy Bộ Nike Bản Nháp',
+        description: 'Sản phẩm nháp của Shop 2 dùng để kiểm thử phân quyền chống IDOR.',
       },
       {
         languageId: 'en',
@@ -803,8 +803,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Dong ho Apple Watch Ultra 3 Hen Gio Mo Ban',
-        description: 'San pham hen gio mo ban trong tuong lai (isPublic=false tren quan tri).',
+        name: 'Đồng hồ Apple Watch Ultra 3 Hẹn Giờ Mở Bán',
+        description: 'Sản phẩm hẹn giờ mở bán trong tương lai (isPublic=false trên quản trị).',
       },
       {
         languageId: 'en',
@@ -836,8 +836,8 @@ export const DEV_PRODUCTS: DevProductFixture[] = [
     translations: [
       {
         languageId: 'vi',
-        name: 'Ao Hoodie Mua Dong Uniqlo Dat Truoc',
-        description: 'San pham hen gio mo ban cua Shop 2 voi 2 nhom bien the.',
+        name: 'Áo Hoodie Mùa Đông Uniqlo Đặt Trước',
+        description: 'Sản phẩm hẹn giờ mở bán của Shop 2 với 2 nhóm biến thể.',
       },
       {
         languageId: 'en',

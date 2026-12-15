@@ -21,15 +21,47 @@ export interface SystemSeedConfig {
   adminPhoneNumber: string
 }
 
+export interface SystemSeedCliArgs {
+  syncPasswords: boolean
+}
+
+export interface SystemSeedOptions {
+  syncPasswords?: boolean
+  nodeEnv?: string
+  hasExplicitAdminPassword?: boolean
+}
+
 export interface SystemSeedResult {
   createdRoles: string[]
   adminCreated: boolean
+  adminPasswordUpdated: boolean
   adminUserId: number
   createdLanguages: string[]
   restoredLanguages: string[]
 }
 
 const defaultHashingService = new HashingService()
+
+export function parseSystemSeedCliArgs(argv: string[]): SystemSeedCliArgs {
+  let syncPasswords = false
+  const unknownArgs: string[] = []
+
+  for (const arg of argv) {
+    if (arg === '--sync-passwords') {
+      syncPasswords = true
+    } else if (arg === '--') {
+      continue
+    } else {
+      unknownArgs.push(arg)
+    }
+  }
+
+  if (unknownArgs.length > 0) {
+    throw new Error(`Unknown CLI argument(s) for seed: ${unknownArgs.join(', ')}. Supported flags: --sync-passwords`)
+  }
+
+  return { syncPasswords }
+}
 
 export async function seedSystem(
   prisma: PrismaClient,
@@ -40,7 +72,17 @@ export async function seedSystem(
     adminPhoneNumber: envConfig.ADMIN_PHONE_NUMBER,
   },
   hashingService: HashingService = defaultHashingService,
+  options: SystemSeedOptions = {},
 ): Promise<SystemSeedResult> {
+  const syncPasswords = options.syncPasswords ?? false
+  const nodeEnv = options.nodeEnv ?? envConfig.NODE_ENV
+  const hasExplicitAdminPassword =
+    options.hasExplicitAdminPassword ?? Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim())
+
+  if (syncPasswords && nodeEnv.trim().toLowerCase() === 'production' && !hasExplicitAdminPassword) {
+    throw new Error('Refusing to run --sync-passwords in production without explicit ADMIN_PASSWORD env var.')
+  }
+
   const createdRoles: string[] = []
 
   for (const roleSpec of SYSTEM_ROLES) {
@@ -68,9 +110,10 @@ export async function seedSystem(
 
   let adminUser = await prisma.user.findFirst({
     where: { email: config.adminEmail, deletedAt: null },
-    select: { id: true },
+    select: { id: true, password: true },
   })
   let adminCreated = false
+  let adminPasswordUpdated = false
 
   if (!adminUser) {
     const hashedPassword = await hashingService.hash(config.adminPassword)
@@ -83,9 +126,25 @@ export async function seedSystem(
         roleId: adminRole.id,
         status: UserStatus.ACTIVE,
       },
-      select: { id: true },
+      select: { id: true, password: true },
     })
     adminCreated = true
+  } else if (syncPasswords) {
+    const alreadyMatches = await hashingService.compare(config.adminPassword, adminUser.password)
+    if (!alreadyMatches) {
+      const hashedPassword = await hashingService.hash(config.adminPassword)
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: adminUser!.id },
+          data: {
+            password: hashedPassword,
+            updatedById: adminUser!.id,
+          },
+        })
+        await tx.refreshToken.deleteMany({ where: { userId: adminUser!.id } })
+      })
+      adminPasswordUpdated = true
+    }
   }
 
   const createdLanguages: string[] = []
@@ -124,6 +183,7 @@ export async function seedSystem(
   return {
     createdRoles,
     adminCreated,
+    adminPasswordUpdated,
     adminUserId: adminUser.id,
     createdLanguages,
     restoredLanguages,
@@ -131,10 +191,11 @@ export async function seedSystem(
 }
 
 async function main() {
+  const { syncPasswords } = parseSystemSeedCliArgs(process.argv.slice(2))
   const prisma = new PrismaClient()
 
   try {
-    const result = await seedSystem(prisma)
+    const result = await seedSystem(prisma, undefined, undefined, { syncPasswords })
 
     if (result.createdRoles.length > 0) {
       console.log(`[seed] Created default roles: ${result.createdRoles.join(', ')}`)
@@ -144,6 +205,8 @@ async function main() {
 
     if (result.adminCreated) {
       console.log(`[seed] Created default Admin user: ${envConfig.ADMIN_EMAIL}`)
+    } else if (result.adminPasswordUpdated) {
+      console.log(`[seed] Updated Admin password & revoked active refresh tokens (${envConfig.ADMIN_EMAIL})`)
     } else {
       console.log(`[seed] Admin user already exists (${envConfig.ADMIN_EMAIL}), skipping`)
     }
