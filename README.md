@@ -1,4 +1,4 @@
-# Ecommerce API NestJS
+# Vendora — Multi-Vendor E-Commerce API (NestJS)
 
 <p>
   <a href="https://github.com/hoopyTL/Ecommerce-NestJS/actions/workflows/ci.yml">
@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/static/v1?label=Redis&message=7&color=DC382D&style=flat&logo=redis&logoColor=white" alt="Redis 7" />
 </p>
 
-Multi-vendor e-commerce REST API built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, Pino, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, two-tier Redis-cached dynamic RBAC with instant revocation, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
+Multi-vendor e-commerce REST API (**Vendora**) built with NestJS, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, Zod, Pino, and AWS S3. Focuses on real backend edge cases: multi-shop checkout concurrency, deadlock-free inventory deduction, two-tier Redis-cached dynamic RBAC with instant revocation, idempotent SePay QR payment webhook reconciliation, and fault-tolerant Redis rate limiting.
 
 **Implemented:** Auth (email OTP, Google OAuth 2.0, 2FA TOTP, device sessions), dynamic RBAC with route-sync CLI and two-tier Redis caching, multilingual catalog, media uploads (S3 with local fallback), cart, multi-shop orders, SePay QR webhooks with delayed expiry, global Redis rate limiting, structured Pino logging with `X-Request-Id` tracing across HTTP/BullMQ, scheduled maintenance cron jobs, S3-backed demo seed, 50k Zipf SQL/`k6` benchmarks, Docker packaging, Railway deployment config, and GitHub Actions CI. **In progress:** verified product reviews and WebSocket notifications/chat.
 
@@ -227,3 +227,7 @@ Validated at startup via Zod ([env.config.ts](src/shared/config/env.config.ts)).
 | `npm run permissions:sync` / `npm run db:setup:dev` | Sync controller routes to RBAC permissions; full local migrate + seed + sync bootstrap |
 
 </details>
+
+## License
+
+Distributed under the [MIT License](LICENSE).
